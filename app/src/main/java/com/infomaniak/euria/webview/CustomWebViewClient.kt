@@ -20,47 +20,29 @@ package com.infomaniak.euria.webview
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.http.SslError
+import android.os.SystemClock
 import android.webkit.SslErrorHandler
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.core.net.toUri
-import com.infomaniak.core.common.dynamicLazyMap
 import com.infomaniak.core.common.extensions.goToAppStore
 import com.infomaniak.euria.BuildConfig
 import com.infomaniak.euria.EURIA_MAIN_URL
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.launch
+import com.infomaniak.euria.utils.extensions.getRedirectDownloadLinksScript
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import kotlin.time.Duration.Companion.seconds
+
+private const val DOWNLOAD_COOLDOWN_MS = 1_500L
 
 class CustomWebViewClient(
-    scope: CoroutineScope,
     private val onPageSuccessfullyLoaded: (WebView) -> Unit,
     private val onDownloadRequest: (url: String) -> Unit = {},
 ) : WebViewClient() {
 
     private var hasReceivedError = false
 
-    private val urlDownloadTriggers = scope.dynamicLazyMap(cacheManager = { _, _ -> awaitCancellation() }) { url: String ->
-        Channel<Unit>(capacity = Channel.RENDEZVOUS).also { triggerDlEvents ->
-            if (url.isEmpty()) return@also
-
-            launch(context = Dispatchers.Main, start = CoroutineStart.UNDISPATCHED) {
-                triggerDlEvents.receiveAsFlow().collect {
-                    onDownloadRequest(url)
-                    delay(1.5.seconds) // Avoid re-downloading the same file
-                }
-            }
-        }
-    }
+    private val recentDownloads = mutableMapOf<String, Long>()
 
     @SuppressLint("WebViewClientOnReceivedSslError")
     override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
@@ -114,11 +96,18 @@ class CustomWebViewClient(
     }
 
     private fun triggerDownloadOnce(url: String) {
-        urlDownloadTriggers.useElement(url) { it.trySend(Unit) }
+        val now = SystemClock.elapsedRealtime()
+        recentDownloads.values.removeAll { now - it >= DOWNLOAD_COOLDOWN_MS }
+        if (url in recentDownloads) return
+
+        recentDownloads[url] = now
+        onDownloadRequest(url)
     }
 
     override fun onPageFinished(view: WebView, url: String?) {
         super.onPageFinished(view, url)
+        val redirectDownloadLinkScript = view.context.getRedirectDownloadLinksScript()
+        view.evaluateJavascript(redirectDownloadLinkScript, null)
         if (!hasReceivedError) onPageSuccessfullyLoaded(view)
     }
 

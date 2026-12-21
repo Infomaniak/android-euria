@@ -20,6 +20,7 @@
     <string name="contentDescriptionChat">Chatta con Euria</string>
     <string name="contentDescriptionEphemeralChat">Chat effimera</string>
     <string name="contentDescriptionMicrophone">Chat vocale</string>
+    <string name="downloadStarted">Download avviato</string>
     <string name="noNetworkDescription">Controlla la tua connessione Internet e riprova per riprendere la conversazione</string>
     <string name="noNetworkTitle">Nessun accesso a Internet</string>
     <string name="noWebViewAvailable">L’applicazione richiede il componente WebView per funzionare. Si prega di attivarlo o aggiornarlo dal Play Store.</string>

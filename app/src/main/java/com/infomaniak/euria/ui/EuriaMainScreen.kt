@@ -35,7 +35,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -119,7 +118,6 @@ fun EuriaMainScreen(
 
     ReviewDialog(shouldDisplayReviewDialog, inAppReviewManager, mainViewModel)
 
-    val scope = rememberCoroutineScope()
     WebView(
         url = EURIA_MAIN_URL,
         modifier = Modifier.windowInsetsPadding(
@@ -128,7 +126,6 @@ fun EuriaMainScreen(
         userAgentString = HttpUtils.getUserAgent,
         domStorageEnabled = true,
         webViewClient = CustomWebViewClient(
-            scope = scope,
             onPageSuccessfullyLoaded = { webView ->
                 // Waiting to get the WebView to inject CSS
                 webViewUtils.applySafeAreaInsets(webView, insets, density, layoutDirection)
