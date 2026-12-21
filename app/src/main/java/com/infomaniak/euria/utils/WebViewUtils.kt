@@ -37,10 +37,12 @@ import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.core.os.ConfigurationCompat
 import com.infomaniak.core.network.utils.await
+import com.infomaniak.core.sentry.SentryLog
 import com.infomaniak.core.ui.view.utils.toDp
 import com.infomaniak.euria.EURIA_MAIN_URL
 import com.infomaniak.euria.MainActivity.Companion.EXTRA_QUERY
 import com.infomaniak.euria.R
+import com.infomaniak.euria.utils.extensions.trustedDownloadUrlOrNull
 import com.infomaniak.euria.webview.CustomWebChromeClient
 import com.infomaniak.euria.webview.JavascriptBridge
 import kotlinx.coroutines.CoroutineScope
@@ -131,11 +133,15 @@ class WebViewUtils(
     }
 
     fun startDownloadAsync(url: String, userId: Int, suggestedFilename: String? = null) {
+        val downloadUrl = url.trustedDownloadUrlOrNull() ?: run {
+            SentryLog.w("WebViewUtils", "Blocked an untrusted download URL")
+            return
+        }
         scope.launch(Dispatchers.IO) {
             runCatching {
-                val uri = url.toUri()
+                val uri = downloadUrl.toString().toUri()
                 val httpClient = AccountUtils.getHttpClient(userId)
-                val contentDisposition = httpClient.newCall(Request.Builder().url(url).head().build())
+                val contentDisposition = httpClient.newCall(Request.Builder().url(downloadUrl).head().build())
                     .await()
                     .use { it.header("Content-Disposition") ?: "" }
 

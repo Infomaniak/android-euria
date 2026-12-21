@@ -31,6 +31,7 @@ import com.infomaniak.core.common.extensions.goToAppStore
 import com.infomaniak.euria.BuildConfig
 import com.infomaniak.euria.EURIA_MAIN_URL
 import com.infomaniak.euria.utils.extensions.getRedirectDownloadLinksScript
+import com.infomaniak.euria.utils.extensions.trustedDownloadUrlOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 private const val DOWNLOAD_COOLDOWN_MS = 1_500L
@@ -53,14 +54,13 @@ class CustomWebViewClient(
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
         val url = request.url.toString()
         val host = request.url.host
-        val euriaHost = EURIA_MAIN_URL.toHttpUrl().host
-        val path = request.url.encodedPath.orEmpty()
+        val euriaOrigin = EURIA_MAIN_URL.toHttpUrl()
 
         if (url.startsWith("intent://")) {
             return handleIntentUri(view, url)
         }
 
-        if (host == euriaHost && path.endsWith("/download")) {
+        if (url.trustedDownloadUrlOrNull(euriaOrigin) != null) {
             val suggestedFilename = request.url.fragment?.takeIf { it.startsWith(FILENAME_FRAGMENT) }
                 ?.removePrefix(FILENAME_FRAGMENT)
             triggerDownloadOnce(url.substringBefore('#'), suggestedFilename)
@@ -68,7 +68,7 @@ class CustomWebViewClient(
         }
 
         return when (host) {
-            euriaHost -> false
+            euriaOrigin.host -> false
             else -> {
                 openExternalBrowser(view, request)
                 true

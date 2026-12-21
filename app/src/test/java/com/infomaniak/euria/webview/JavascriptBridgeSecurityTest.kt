@@ -20,12 +20,32 @@ package com.infomaniak.euria.webview
 
 import com.infomaniak.euria.utils.extensions.escapeForJavascriptString
 import com.infomaniak.euria.utils.extensions.isAllowedUpgradeUrl
+import com.infomaniak.euria.utils.extensions.trustedDownloadUrlOrNull
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class JavascriptBridgeSecurityTest {
+
+    @Test
+    fun `downloads require the configured HTTPS origin and download path`() {
+        val origin = "https://euria.infomaniak.com".toHttpUrl()
+        val valid = "https://euria.infomaniak.com:443/files/1/download?version=2#euria-filename=test.pdf"
+        assertEquals(valid.toHttpUrl(), valid.trustedDownloadUrlOrNull(origin))
+
+        listOf(
+            "http://euria.infomaniak.com/download",
+            "http://euria.infomaniak.com:443/download",
+            "https://euria.infomaniak.com:8443/download",
+            "https://euria.infomaniak.com.example.org/download",
+            "https://euria.infomaniak.com@other.example/download",
+            "https://euria.infomaniak.com/chat?path=/download",
+            "not a url",
+        ).forEach { assertNull(it, it.trustedDownloadUrlOrNull(origin)) }
+    }
 
     @Test
     fun `escapeForJavascriptString escapes executable delimiters`() {

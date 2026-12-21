@@ -17,6 +17,10 @@
  */
 package com.infomaniak.euria.utils.extensions
 
+import com.infomaniak.euria.EURIA_MAIN_URL
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.net.URI
 import java.util.Locale
 
@@ -40,6 +44,14 @@ fun String.escapeForJavascriptString(): String = buildString(length) {
             }
             else -> append(character)
         }
+    }
+}
+
+internal fun String.trustedDownloadUrlOrNull(origin: HttpUrl = EURIA_MAIN_URL.toHttpUrl()): HttpUrl? {
+    val url = toHttpUrlOrNull() ?: return null
+    return url.takeIf {
+        it.isHttps && it.host == origin.host && it.port == origin.port &&
+            it.username.isEmpty() && it.password.isEmpty() && it.encodedPath.endsWith("/download")
     }
 }
 
