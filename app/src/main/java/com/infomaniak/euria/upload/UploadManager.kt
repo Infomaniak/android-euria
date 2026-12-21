@@ -22,6 +22,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.webkit.CookieManager
 import android.webkit.WebView
 import com.infomaniak.core.common.cancellable
 import com.infomaniak.core.network.utils.await
@@ -52,6 +53,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.ByteArrayOutputStream
+import java.net.URLDecoder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.UUID
@@ -59,6 +61,27 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
+
+internal fun Request.Builder.addUploadSession(cookies: String?) {
+    if (cookies.isNullOrBlank()) return
+
+    header("Cookie", cookies)
+    val entries = cookies.split(';')
+        .map { it.trim() }
+        .filter { '=' in it }
+    // The WebView can also hold XSRF cookies for other Infomaniak services.
+    val euriaCookies = entries.filter {
+        val name = it.substringBefore('=')
+        name.contains("euria", ignoreCase = true) && name.contains("xsrf", ignoreCase = true)
+    }
+    val token = euriaCookies.ifEmpty { entries.filter { it.startsWith("XSRF-TOKEN=") } }
+        .singleOrNull()?.substringAfter('=')
+
+    if (!token.isNullOrBlank()) {
+        // Cookie values are percent-encoded, not form data: a literal '+' must stay intact.
+        header("X-XSRF-TOKEN", URLDecoder.decode(token.replace("+", "%2B"), "UTF-8"))
+    }
+}
 
 @Singleton
 class UploadManager @Inject constructor(
@@ -242,16 +265,22 @@ class UploadManager @Inject constructor(
     private fun getHttpClient(apiToken: String): OkHttpClient {
         return OkHttpClientProvider.getOkHttpClientProvider(apiToken)
             .newBuilder()
+            // Never forward the WebView session headers to a redirect target.
+            .followRedirects(false)
             .writeTimeout(1, TimeUnit.MINUTES)
             .readTimeout(1, TimeUnit.MINUTES)
             .build()
     }
 
-    private fun getUploadFileRequest(organizationId: String, form: MultipartBody): Request = Request
-        .Builder()
-        .url(ApiRoutes.uploadFile(organizationId))
-        .post(form)
-        .build()
+    private fun getUploadFileRequest(organizationId: String, form: MultipartBody): Request {
+        val url = ApiRoutes.uploadFile(organizationId)
+        val cookies = CookieManager.getInstance().getCookie(url)
+        return Request.Builder()
+            .url(url)
+            .post(form)
+            .apply { addUploadSession(cookies) }
+            .build()
+    }
 
     private suspend fun prepareFilesForUpload(webView: WebView?, filesInfo: List<FileInfo>): List<FileInfo> {
         var filteredFilesInfo = filesInfo
