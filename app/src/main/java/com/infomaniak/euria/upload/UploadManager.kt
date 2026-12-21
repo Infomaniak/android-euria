@@ -75,7 +75,7 @@ internal fun Request.Builder.addUploadSession(cookies: String?) {
         name.contains("euria", ignoreCase = true) && name.contains("xsrf", ignoreCase = true)
     }
     val token = euriaCookies.ifEmpty { entries.filter { it.startsWith("XSRF-TOKEN=") } }
-        .singleOrNull()?.substringAfter('=')
+        .map { it.substringAfter('=') }.distinct().singleOrNull()
 
     if (!token.isNullOrBlank()) {
         // Cookie values are percent-encoded, not form data: a literal '+' must stay intact.
