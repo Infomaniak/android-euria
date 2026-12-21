@@ -31,8 +31,10 @@ import com.infomaniak.core.common.extensions.goToAppStore
 import com.infomaniak.euria.BuildConfig
 import com.infomaniak.euria.EURIA_MAIN_URL
 import com.infomaniak.euria.utils.extensions.getRedirectDownloadLinksScript
-import com.infomaniak.euria.utils.extensions.trustedDownloadUrlOrNull
+import com.infomaniak.euria.utils.extensions.isDownloadLink
+import com.infomaniak.euria.utils.extensions.isTrustedOrigin
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 private const val DOWNLOAD_COOLDOWN_MS = 1_500L
 private const val FILENAME_FRAGMENT = "euria-filename="
@@ -44,6 +46,7 @@ class CustomWebViewClient(
 
     private var hasReceivedError = false
 
+    private val euriaOrigin = EURIA_MAIN_URL.toHttpUrl()
     private val recentDownloads = mutableMapOf<String, Long>()
 
     @SuppressLint("WebViewClientOnReceivedSslError")
@@ -52,28 +55,26 @@ class CustomWebViewClient(
     }
 
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-        val url = request.url.toString()
-        val host = request.url.host
-        val euriaOrigin = EURIA_MAIN_URL.toHttpUrl()
+        val uri = request.url
+        val url = uri.toString()
+        if (url.startsWith("intent://")) return handleIntentUri(view, url)
 
-        if (url.startsWith("intent://")) {
-            return handleIntentUri(view, url)
-        }
-
-        if (url.trustedDownloadUrlOrNull(euriaOrigin) != null) {
-            val suggestedFilename = request.url.fragment?.takeIf { it.startsWith(FILENAME_FRAGMENT) }
-                ?.removePrefix(FILENAME_FRAGMENT)
-            triggerDownloadOnce(url.substringBefore('#'), suggestedFilename)
+        if (!euriaOrigin.host.equals(uri.host, ignoreCase = true)) {
+            openExternalBrowser(view, request)
             return true
         }
 
-        return when (host) {
-            euriaOrigin.host -> false
-            else -> {
-                openExternalBrowser(view, request)
-                true
-            }
-        }
+        val navigation = url.toHttpUrlOrNull() ?: return true
+        if (!navigation.isTrustedOrigin(euriaOrigin)) return true
+        if (!navigation.isDownloadLink()) return false
+
+        triggerDownloadOnce(url.substringBefore('#'), suggestedFilename(uri.fragment))
+        return true
+    }
+
+    private fun suggestedFilename(fragment: String?): String? {
+        return fragment?.takeIf { it.startsWith(FILENAME_FRAGMENT) }
+            ?.removePrefix(FILENAME_FRAGMENT)
     }
 
     // When a specific feature is not available for a specific version of the app, the web page will display a modal to ask the
@@ -89,10 +90,12 @@ class CustomWebViewClient(
                     view.context.goToAppStore(packageName)
                     true
                 }
+
                 !fallbackUrl.isNullOrBlank() -> {
                     view.context.startActivity(Intent(Intent.ACTION_VIEW, fallbackUrl.toUri()))
                     true
                 }
+
                 else -> false
             }
         }.getOrElse { false }
@@ -114,7 +117,11 @@ class CustomWebViewClient(
         if (!hasReceivedError) onPageSuccessfullyLoaded(view)
     }
 
-    override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+    override fun onReceivedError(
+        view: WebView,
+        request: WebResourceRequest,
+        error: WebResourceError
+    ) {
         super.onReceivedError(view, request, error)
         if (request.isForMainFrame) hasReceivedError = true
     }

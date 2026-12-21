@@ -47,13 +47,14 @@ fun String.escapeForJavascriptString(): String = buildString(length) {
     }
 }
 
-internal fun String.trustedDownloadUrlOrNull(origin: HttpUrl = EURIA_MAIN_URL.toHttpUrl()): HttpUrl? {
-    val url = toHttpUrlOrNull() ?: return null
-    val isTrustedOrigin = url.isHttps && url.host == origin.host && url.port == origin.port
-    return url.takeIf {
-        isTrustedOrigin && it.username.isEmpty() && it.password.isEmpty() && it.encodedPath.endsWith("/download")
-    }
-}
+internal fun HttpUrl.isTrustedOrigin(origin: HttpUrl): Boolean =
+    isHttps && host == origin.host && port == origin.port
+
+internal fun HttpUrl.isDownloadLink(): Boolean =
+    username.isEmpty() && password.isEmpty() && encodedPath.endsWith("/download")
+
+internal fun String.trustedDownloadUrlOrNull(origin: HttpUrl = EURIA_MAIN_URL.toHttpUrl()): HttpUrl? =
+    toHttpUrlOrNull()?.takeIf { it.isTrustedOrigin(origin) && it.isDownloadLink() }
 
 fun String.isAllowedUpgradeUrl(): Boolean {
     val uri = runCatching { URI(this) }.getOrNull() ?: return false
