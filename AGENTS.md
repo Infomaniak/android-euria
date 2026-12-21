@@ -134,7 +134,7 @@ Authenticated metadata HEAD requests follow at most five same-origin HTTPS redir
 `UploadManager` handles both camera captures (JPEG bitmaps) and file picker URIs:
 1. Retrieves `organizationId` via `getCurrentOrganizationId()` JS call
 2. Calls `prepareFilesForUpload(...)` JS to get the list of accepted file IDs
-3. Uploads via `POST /api/1/accounts/{organizationId}/files` (multipart) with a 1-minute timeout
+3. Uploads via `POST /api/1/accounts/{organizationId}/files` (multipart) with a 1-minute timeout, using the URL's WebView cookies. `X-XSRF-TOKEN` uses the decoded Euria-specific XSRF cookie, falling back to `XSRF-TOKEN` only when no Euria-specific cookie exists. The upload client does not follow redirects.
 4. Reports success/failure back to the web app via `fileUploadDone` / `fileUploadError` JS calls
 5. Parallel uploads are capped at **2 concurrent** uploads (via `Semaphore(2)`)
 
