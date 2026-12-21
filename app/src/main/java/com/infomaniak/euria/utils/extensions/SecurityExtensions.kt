@@ -49,9 +49,9 @@ fun String.escapeForJavascriptString(): String = buildString(length) {
 
 internal fun String.trustedDownloadUrlOrNull(origin: HttpUrl = EURIA_MAIN_URL.toHttpUrl()): HttpUrl? {
     val url = toHttpUrlOrNull() ?: return null
+    val isTrustedOrigin = url.isHttps && url.host == origin.host && url.port == origin.port
     return url.takeIf {
-        it.isHttps && it.host == origin.host && it.port == origin.port &&
-            it.username.isEmpty() && it.password.isEmpty() && it.encodedPath.endsWith("/download")
+        isTrustedOrigin && it.username.isEmpty() && it.password.isEmpty() && it.encodedPath.endsWith("/download")
     }
 }
 
