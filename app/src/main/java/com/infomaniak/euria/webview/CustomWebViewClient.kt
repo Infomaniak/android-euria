@@ -34,10 +34,11 @@ import com.infomaniak.euria.utils.extensions.getRedirectDownloadLinksScript
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 private const val DOWNLOAD_COOLDOWN_MS = 1_500L
+private const val FILENAME_FRAGMENT = "euria-filename="
 
 class CustomWebViewClient(
     private val onPageSuccessfullyLoaded: (WebView) -> Unit,
-    private val onDownloadRequest: (url: String) -> Unit = {},
+    private val onDownloadRequest: (url: String, suggestedFilename: String?) -> Unit = { _, _ -> },
 ) : WebViewClient() {
 
     private var hasReceivedError = false
@@ -60,7 +61,9 @@ class CustomWebViewClient(
         }
 
         if (host == euriaHost && path.endsWith("/download")) {
-            triggerDownloadOnce(url)
+            val suggestedFilename = request.url.fragment?.takeIf { it.startsWith(FILENAME_FRAGMENT) }
+                ?.removePrefix(FILENAME_FRAGMENT)
+            triggerDownloadOnce(url.substringBefore('#'), suggestedFilename)
             return true
         }
 
@@ -95,13 +98,13 @@ class CustomWebViewClient(
         }.getOrElse { false }
     }
 
-    private fun triggerDownloadOnce(url: String) {
+    private fun triggerDownloadOnce(url: String, suggestedFilename: String?) {
         val now = SystemClock.elapsedRealtime()
         recentDownloads.values.removeAll { now - it >= DOWNLOAD_COOLDOWN_MS }
         if (url in recentDownloads) return
 
         recentDownloads[url] = now
-        onDownloadRequest(url)
+        onDownloadRequest(url, suggestedFilename)
     }
 
     override fun onPageFinished(view: WebView, url: String?) {

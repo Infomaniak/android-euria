@@ -6,8 +6,13 @@
 
     document.addEventListener("click", (event) => {
         const link = event.target.closest?.("a[download][href]");
-        if (!link || !new URL(link.href).pathname.endsWith("/download")) return;
+        if (!link) return;
+        const url = new URL(link.href);
+        if (!url.pathname.endsWith("/download")) return;
         event.preventDefault();
-        window.location.href = link.href;
+        if (link.download && url.origin === window.location.origin) {
+            url.hash = `euria-filename=${encodeURIComponent(link.download)}`;
+        }
+        window.location.href = url.href;
     }, true);
 })();
