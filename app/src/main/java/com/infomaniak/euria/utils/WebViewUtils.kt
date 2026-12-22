@@ -59,6 +59,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
+import okhttp3.Response
 import java.io.IOException
 
 internal data class DownloadKey(val userId: Int, val url: HttpUrl)
@@ -83,6 +84,22 @@ internal class DownloadQueue(private val queueCapacity: Int = 5, private val max
 }
 
 private val downloadQueue = DownloadQueue()
+
+internal suspend fun downloadContentDisposition(
+    onFailure: () -> Unit,
+    head: suspend () -> Response,
+): String? = try {
+    head().use { response ->
+        if (response.isSuccessful) response.header("Content-Disposition") else {
+            onFailure()
+            null
+        }
+    }
+} catch (_: IOException) {
+    currentCoroutineContext().ensureActive()
+    onFailure()
+    null
+}
 
 internal suspend fun <T> enqueueAccountDownload(
     userId: Int,
@@ -259,11 +276,13 @@ class WebViewUtils(
     ): DownloadManager.Request {
         val uri = downloadUrl.toString().toUri()
         val httpClient = AccountUtils.getHttpClient(userId)
-        val contentDisposition = httpClient.newCall(Request.Builder().url(downloadUrl).head().build())
-            .await()
-            .use { it.header("Content-Disposition") ?: "" }
+        val contentDisposition = downloadContentDisposition(
+            onFailure = { SentryLog.w("WebViewUtils", "Download metadata unavailable; using fallback filename") },
+        ) {
+            httpClient.newCall(Request.Builder().url(downloadUrl).head().build()).await()
+        }
 
-        val filename = sequenceOf(extractFilename(contentDisposition), suggestedFilename, uri.lastPathSegment)
+        val filename = sequenceOf(contentDisposition?.let(::extractFilename), suggestedFilename, uri.lastPathSegment)
             .filterNotNull()
             .map { it.substringAfterLast('/').substringAfterLast('\\').trim() }
             .firstOrNull { it.isNotEmpty() && it != "." && it != ".." && it.none(Char::isISOControl) }
