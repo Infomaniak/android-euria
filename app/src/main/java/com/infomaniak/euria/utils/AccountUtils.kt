@@ -51,6 +51,7 @@ object AccountUtils : CredentialManager(
             })
         }
 
+    @Volatile
     override var currentUserId: Int = currentUser?.id ?: DEFAULT_USER_ID
 
     suspend fun requestCurrentUser(): User? {

@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.core.os.ConfigurationCompat
+import com.infomaniak.core.login.ApiToken
 import com.infomaniak.core.network.utils.await
 import com.infomaniak.core.sentry.SentryLog
 import com.infomaniak.core.ui.view.utils.toDp
@@ -49,8 +50,30 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
+import java.io.IOException
+
+internal suspend fun <T> enqueueAccountDownload(
+    userId: Int,
+    currentUserId: () -> Int,
+    tokenFor: suspend (Int) -> ApiToken?,
+    prepare: suspend (Int) -> T,
+    enqueue: (T, String) -> Unit,
+): Boolean {
+    suspend fun activeToken(): String? {
+        val token = tokenFor(userId) ?: return null
+        return token.accessToken.takeIf { it.isNotBlank() && token.userId == userId && currentUserId() == userId }
+    }
+
+    activeToken() ?: return false
+    val request = prepare(userId)
+    // HEAD can refresh the token or outlive the initiating account.
+    val accessToken = activeToken() ?: return false
+    enqueue(request, accessToken)
+    return true
+}
 
 class WebViewUtils(
     private val context: Context,
@@ -138,37 +161,58 @@ class WebViewUtils(
             return
         }
         scope.launch(Dispatchers.IO) {
-            runCatching {
-                val uri = downloadUrl.toString().toUri()
-                val httpClient = AccountUtils.getHttpClient(userId)
-                val contentDisposition = httpClient.newCall(Request.Builder().url(downloadUrl).head().build())
-                    .await()
-                    .use { it.header("Content-Disposition") ?: "" }
-
-                val filename = sequenceOf(extractFilename(contentDisposition), suggestedFilename, uri.lastPathSegment)
-                    .filterNotNull()
-                    .map { it.substringAfterLast('/').substringAfterLast('\\').trim() }
-                    .firstOrNull { it.isNotEmpty() && it != "." && it != ".." && it.none(Char::isISOControl) }
-                    ?: "download"
-
-                val request = DownloadManager.Request(uri).apply {
-                    addRequestHeader("Authorization", "Bearer ${AccountUtils.requestCurrentUser()?.apiToken?.accessToken}")
-
-                    setTitle(filename)
-                    setAllowedNetworkTypes(DownloadManager.Request.NETWORK_MOBILE or DownloadManager.Request.NETWORK_WIFI)
-                    // DownloadManager appends the subpath as an already-encoded URI segment.
-                    setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, Uri.encode(filename))
-                    // API 37 AOSP DownloadManager has a bug where the in-progress notification stays at 0% after the completion
-                    // notification shows up, and is never discarded.
-                    setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            try {
+                val started = enqueueAccountDownload(
+                    userId = userId,
+                    currentUserId = { AccountUtils.currentUserId },
+                    tokenFor = { AccountUtils.getUserById(it)?.apiToken },
+                    prepare = { id -> prepareDownload(downloadUrl, id, suggestedFilename) },
+                ) { request, accessToken ->
+                    request.addRequestHeader("Authorization", "Bearer $accessToken")
+                    (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
                 }
-
-                (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
-            }.onSuccess {
+                if (!started) {
+                    SentryLog.w("WebViewUtils", "Skipped download because the initiating account is no longer valid")
+                    return@launch
+                }
                 withContext(Dispatchers.Main) {
                     Toast.makeText(context, R.string.downloadStarted, Toast.LENGTH_SHORT).show()
                 }
+            } catch (_: IOException) {
+                SentryLog.w("WebViewUtils", "Failed to fetch download metadata")
+            } catch (_: SecurityException) {
+                SentryLog.e("WebViewUtils", "Download permission denied")
+            } catch (_: IllegalArgumentException) {
+                SentryLog.e("WebViewUtils", "Invalid download request")
             }
+        }
+    }
+
+    private suspend fun prepareDownload(
+        downloadUrl: HttpUrl,
+        userId: Int,
+        suggestedFilename: String?,
+    ): DownloadManager.Request {
+        val uri = downloadUrl.toString().toUri()
+        val httpClient = AccountUtils.getHttpClient(userId)
+        val contentDisposition = httpClient.newCall(Request.Builder().url(downloadUrl).head().build())
+            .await()
+            .use { it.header("Content-Disposition") ?: "" }
+
+        val filename = sequenceOf(extractFilename(contentDisposition), suggestedFilename, uri.lastPathSegment)
+            .filterNotNull()
+            .map { it.substringAfterLast('/').substringAfterLast('\\').trim() }
+            .firstOrNull { it.isNotEmpty() && it != "." && it != ".." && it.none(Char::isISOControl) }
+            ?: "download"
+
+        return DownloadManager.Request(uri).apply {
+            setTitle(filename)
+            setAllowedNetworkTypes(DownloadManager.Request.NETWORK_MOBILE or DownloadManager.Request.NETWORK_WIFI)
+            // DownloadManager appends the subpath as an already-encoded URI segment.
+            setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, Uri.encode(filename))
+            // API 37 AOSP DownloadManager has a bug where the in-progress notification stays at 0% after the completion
+            // notification shows up, and is never discarded.
+            setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
         }
     }
 
