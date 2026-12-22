@@ -168,4 +168,5 @@ dependencies {
 
     testImplementation(core.junit)
     testImplementation("com.squareup.okhttp3:okhttp-tls:${core.versions.okhttp.get()}")
+    testImplementation("com.squareup.okhttp3:mockwebserver3:${core.versions.okhttp.get()}")
 }

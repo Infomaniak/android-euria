@@ -62,6 +62,15 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
 
+internal fun createUploadClient(apiToken: String): OkHttpClient =
+    OkHttpClientProvider.getOkHttpClientProvider(apiToken)
+        .newBuilder()
+        // Never forward the WebView session headers to a redirect target.
+        .followRedirects(false)
+        .writeTimeout(1, TimeUnit.MINUTES)
+        .readTimeout(1, TimeUnit.MINUTES)
+        .build()
+
 internal fun Request.Builder.addUploadSession(cookies: String?) {
     if (cookies.isNullOrBlank()) return
 
@@ -120,7 +129,7 @@ class UploadManager @Inject constructor(
         val acceptedFileIds = acceptedFilesInfo.map { it.localId }.toSet()
         val validTasks = tasks.filter { it.fileInfo.localId in acceptedFileIds }
 
-        val okHttpClient = getHttpClient(currentUser.apiToken.accessToken)
+        val okHttpClient = createUploadClient(currentUser.apiToken.accessToken)
 
         coroutineScope {
             // We want to limit parallel uploads in case big files are selected for two reasons:
@@ -260,16 +269,6 @@ class UploadManager @Inject constructor(
         val request = getUploadFileRequest(organizationId, form)
         val uploadFileCall = okHttpClient.newCall(request)
         return uploadFileCall.await()
-    }
-
-    private fun getHttpClient(apiToken: String): OkHttpClient {
-        return OkHttpClientProvider.getOkHttpClientProvider(apiToken)
-            .newBuilder()
-            // Never forward the WebView session headers to a redirect target.
-            .followRedirects(false)
-            .writeTimeout(1, TimeUnit.MINUTES)
-            .readTimeout(1, TimeUnit.MINUTES)
-            .build()
     }
 
     private fun getUploadFileRequest(organizationId: String, form: MultipartBody): Request {
