@@ -259,71 +259,72 @@ class WebViewUtils(
         }
         val requestUrl = downloadUrl.newBuilder().fragment(null).build()
         val accepted = downloadQueue.submit(scope) {
-            try {
-                val manager = context.getSystemService(DownloadManager::class.java)
-                    ?: run {
-                        SentryLog.e("WebViewUtils", "DownloadManager unavailable")
-                        return@submit
-                    }
-                val statuses = DownloadManager.STATUS_PENDING or DownloadManager.STATUS_RUNNING or DownloadManager.STATUS_PAUSED
-                val activeCount = manager.query(DownloadManager.Query().setFilterByStatus(statuses))?.use { cursor ->
-                    val status = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)
-                    val reason = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON)
-                    var count = 0
-                    while (cursor.moveToNext()) {
-                        if (downloadQueue.occupiesSlot(cursor.getInt(status), cursor.getInt(reason))) count++
-                    }
-                    count
-                }
-                if (activeCount == null) {
-                    SentryLog.e("WebViewUtils", "Could not query active downloads")
-                    return@submit
-                }
-                if (!downloadQueue.canStart(activeCount)) {
-                    SentryLog.w("WebViewUtils", "No available DownloadManager slot")
-                    return@submit
-                }
-                val started = enqueueAccountDownload(
-                    userId = userId,
-                    currentUserId = { AccountUtils.currentUserId },
-                    tokenFor = { AccountUtils.getUserById(it)?.apiToken },
-                    prepare = { id -> resolveDownloadFilename(requestUrl, id, suggestedFilename) },
-                ) { filename, accessToken ->
-                    val request = buildDownloadRequest(requestUrl, filename)
-                    request.addRequestHeader("Authorization", "Bearer $accessToken")
-                    if (manager.enqueue(request) < 0) throw IOException("DownloadManager rejected request")
-                }
-                if (!started) {
-                    SentryLog.w("WebViewUtils", "Skipped download because the initiating account is no longer valid")
-                    return@submit
-                }
-            } catch (exception: CancellationException) {
-                throw exception
-            } catch (_: IOException) {
-                currentCoroutineContext().ensureActive()
-                SentryLog.w("WebViewUtils", "Failed to prepare or enqueue download")
-                return@submit
-            } catch (_: UnsafeDownloadRedirect) {
-                SentryLog.w("WebViewUtils", "Blocked unsafe or excessive download redirects")
-                return@submit
-            } catch (_: SecurityException) {
-                SentryLog.e("WebViewUtils", "Download permission denied")
-                return@submit
-            } catch (_: IllegalArgumentException) {
-                SentryLog.e("WebViewUtils", "Invalid download request")
-                return@submit
-            } catch (_: IllegalStateException) {
-                SentryLog.e("WebViewUtils", "Download initialization unavailable")
-                return@submit
-            } catch (_: SQLException) {
-                SentryLog.e("WebViewUtils", "Database error during download initialization")
-                return@submit
-            }
+            if (!tryEnqueueDownload(requestUrl, userId, suggestedFilename)) return@submit
             withContext(Dispatchers.Main) {
                 Toast.makeText(context, R.string.downloadStarted, Toast.LENGTH_SHORT).show()
             }
         }
         if (!accepted) SentryLog.w("WebViewUtils", "Download queue full")
+    }
+
+    private suspend fun tryEnqueueDownload(requestUrl: HttpUrl, userId: Int, suggestedFilename: String?): Boolean {
+        try {
+            val manager = availableDownloadManager() ?: return false
+            val started = enqueueAccountDownload(
+                userId = userId,
+                currentUserId = { AccountUtils.currentUserId },
+                tokenFor = { AccountUtils.getUserById(it)?.apiToken },
+                prepare = { id -> resolveDownloadFilename(requestUrl, id, suggestedFilename) },
+            ) { filename, accessToken ->
+                val request = buildDownloadRequest(requestUrl, filename)
+                request.addRequestHeader("Authorization", "Bearer $accessToken")
+                if (manager.enqueue(request) < 0) throw IOException("DownloadManager rejected request")
+            }
+            if (!started) SentryLog.w("WebViewUtils", "Skipped download because the initiating account is no longer valid")
+            return started
+        } catch (exception: CancellationException) {
+            throw exception
+        } catch (_: IOException) {
+            currentCoroutineContext().ensureActive()
+            SentryLog.w("WebViewUtils", "Failed to prepare or enqueue download")
+        } catch (_: UnsafeDownloadRedirect) {
+            SentryLog.w("WebViewUtils", "Blocked unsafe or excessive download redirects")
+        } catch (_: SecurityException) {
+            SentryLog.e("WebViewUtils", "Download permission denied")
+        } catch (_: IllegalArgumentException) {
+            SentryLog.e("WebViewUtils", "Invalid download request")
+        } catch (_: IllegalStateException) {
+            SentryLog.e("WebViewUtils", "Download initialization unavailable")
+        } catch (_: SQLException) {
+            SentryLog.e("WebViewUtils", "Database error during download initialization")
+        }
+        return false
+    }
+
+    private fun availableDownloadManager(): DownloadManager? {
+        val manager = context.getSystemService(DownloadManager::class.java) ?: run {
+            SentryLog.e("WebViewUtils", "DownloadManager unavailable")
+            return null
+        }
+        val statuses = DownloadManager.STATUS_PENDING or DownloadManager.STATUS_RUNNING or DownloadManager.STATUS_PAUSED
+        val activeCount = manager.query(DownloadManager.Query().setFilterByStatus(statuses))?.use { cursor ->
+            val status = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)
+            val reason = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON)
+            var count = 0
+            while (cursor.moveToNext()) {
+                if (downloadQueue.occupiesSlot(cursor.getInt(status), cursor.getInt(reason))) count++
+            }
+            count
+        }
+        if (activeCount == null) {
+            SentryLog.e("WebViewUtils", "Could not query active downloads")
+            return null
+        }
+        if (!downloadQueue.canStart(activeCount)) {
+            SentryLog.w("WebViewUtils", "No available DownloadManager slot")
+            return null
+        }
+        return manager
     }
 
     private suspend fun resolveDownloadFilename(
