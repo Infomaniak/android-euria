@@ -38,7 +38,22 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 private const val DOWNLOAD_COOLDOWN_MS = 1_500L
+private const val MAX_DOWNLOADS_PER_COOLDOWN = 2
 private const val FILENAME_FRAGMENT = "euria-filename="
+
+private val downloadCooldown = DownloadCooldown()
+
+internal class DownloadCooldown {
+    private val recentDownloads = mutableMapOf<String, Long>()
+
+    @Synchronized
+    fun tryStart(url: String, now: Long): Boolean {
+        recentDownloads.values.removeAll { now - it >= DOWNLOAD_COOLDOWN_MS }
+        if (url in recentDownloads || recentDownloads.size >= MAX_DOWNLOADS_PER_COOLDOWN) return false
+        recentDownloads[url] = now
+        return true
+    }
+}
 
 internal fun isUserDownloadNavigation(isMainFrame: Boolean, hasGesture: Boolean, isRedirect: Boolean): Boolean =
     isMainFrame && hasGesture && !isRedirect
@@ -51,7 +66,6 @@ class CustomWebViewClient(
     private var hasReceivedError = false
 
     private val euriaOrigin = EURIA_MAIN_URL.toHttpUrl()
-    private val recentDownloads = mutableMapOf<String, Long>()
 
     @SuppressLint("WebViewClientOnReceivedSslError")
     override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
@@ -111,11 +125,10 @@ class CustomWebViewClient(
     }
 
     private fun triggerDownloadOnce(url: String, suggestedFilename: String?) {
-        val now = SystemClock.elapsedRealtime()
-        recentDownloads.values.removeAll { now - it >= DOWNLOAD_COOLDOWN_MS }
-        if (url in recentDownloads) return
-
-        recentDownloads[url] = now
+        if (!downloadCooldown.tryStart(url, SystemClock.elapsedRealtime())) {
+            SentryLog.w("CustomWebViewClient", "Duplicate download or rate limit reached")
+            return
+        }
         onDownloadRequest(url, suggestedFilename)
     }
 

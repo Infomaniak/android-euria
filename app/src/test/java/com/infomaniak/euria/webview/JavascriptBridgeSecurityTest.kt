@@ -31,6 +31,16 @@ import org.junit.Test
 class JavascriptBridgeSecurityTest {
 
     @Test
+    fun `cooldown blocks double taps and limits distinct downloads until expiry`() {
+        val cooldown = DownloadCooldown()
+        assertTrue(cooldown.tryStart("first", 0))
+        assertFalse(cooldown.tryStart("first", 1499))
+        assertTrue(cooldown.tryStart("second", 1499))
+        assertFalse(cooldown.tryStart("third", 1499))
+        assertTrue(cooldown.tryStart("first", 1500))
+    }
+
+    @Test
     fun `only direct main frame user gestures can start downloads`() {
         assertTrue(isUserDownloadNavigation(isMainFrame = true, hasGesture = true, isRedirect = false))
         assertFalse(isUserDownloadNavigation(isMainFrame = false, hasGesture = true, isRedirect = false))

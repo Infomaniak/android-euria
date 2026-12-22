@@ -49,11 +49,36 @@ import com.infomaniak.euria.webview.JavascriptBridge
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import java.io.IOException
+
+internal data class DownloadKey(val userId: Int, val url: HttpUrl)
+
+internal class DownloadQueue(private val queueCapacity: Int = 5, private val maxActiveDownloads: Int = 2) {
+    private val pending = mutableSetOf<DownloadKey>()
+    // Serialize the DownloadManager count through enqueue so two requests cannot claim the last slot.
+    private val admission = Mutex()
+
+    fun submit(scope: CoroutineScope, key: DownloadKey, block: suspend () -> Unit): Boolean {
+        synchronized(pending) {
+            if (pending.size >= queueCapacity || !pending.add(key)) return false
+        }
+        scope.launch(Dispatchers.IO) {
+            admission.withLock { block() }
+        }.invokeOnCompletion { synchronized(pending) { pending.remove(key) } }
+        return true
+    }
+
+    fun canStart(url: HttpUrl, activeUrls: List<String>): Boolean =
+        activeUrls.size < maxActiveDownloads && url.toString() !in activeUrls
+}
+
+private val downloadQueue = DownloadQueue()
 
 internal suspend fun <T> enqueueAccountDownload(
     userId: Int,
@@ -160,32 +185,50 @@ class WebViewUtils(
             SentryLog.w("WebViewUtils", "Blocked an untrusted download URL")
             return
         }
-        scope.launch(Dispatchers.IO) {
+        val key = DownloadKey(userId, downloadUrl.newBuilder().fragment(null).build())
+        val accepted = downloadQueue.submit(scope, key) {
             try {
+                val manager = context.getSystemService(DownloadManager::class.java)
+                    ?: run {
+                        SentryLog.e("WebViewUtils", "DownloadManager unavailable")
+                        return@submit
+                    }
+                val statuses = DownloadManager.STATUS_PENDING or DownloadManager.STATUS_RUNNING or DownloadManager.STATUS_PAUSED
+                val active = manager.query(DownloadManager.Query().setFilterByStatus(statuses))?.use { cursor ->
+                    val uri = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_URI)
+                    buildList {
+                        while (cursor.moveToNext()) add(cursor.getString(uri))
+                    }
+                }
+                if (active == null || !downloadQueue.canStart(key.url, active)) {
+                    SentryLog.w("WebViewUtils", "Download already requested or no available DownloadManager slot")
+                    return@submit
+                }
                 val started = enqueueAccountDownload(
                     userId = userId,
                     currentUserId = { AccountUtils.currentUserId },
                     tokenFor = { AccountUtils.getUserById(it)?.apiToken },
-                    prepare = { id -> prepareDownload(downloadUrl, id, suggestedFilename) },
+                    prepare = { id -> prepareDownload(key.url, id, suggestedFilename) },
                 ) { request, accessToken ->
                     request.addRequestHeader("Authorization", "Bearer $accessToken")
-                    (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
+                    if (manager.enqueue(request) < 0) throw IOException("DownloadManager rejected request")
                 }
                 if (!started) {
                     SentryLog.w("WebViewUtils", "Skipped download because the initiating account is no longer valid")
-                    return@launch
+                    return@submit
                 }
                 withContext(Dispatchers.Main) {
                     Toast.makeText(context, R.string.downloadStarted, Toast.LENGTH_SHORT).show()
                 }
             } catch (_: IOException) {
-                SentryLog.w("WebViewUtils", "Failed to fetch download metadata")
+                SentryLog.w("WebViewUtils", "Failed to prepare or enqueue download")
             } catch (_: SecurityException) {
                 SentryLog.e("WebViewUtils", "Download permission denied")
             } catch (_: IllegalArgumentException) {
                 SentryLog.e("WebViewUtils", "Invalid download request")
             }
         }
+        if (!accepted) SentryLog.w("WebViewUtils", "Download already queued or queue full")
     }
 
     private suspend fun prepareDownload(
