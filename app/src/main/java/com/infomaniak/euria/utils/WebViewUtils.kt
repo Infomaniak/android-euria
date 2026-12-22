@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.core.os.ConfigurationCompat
+import androidx.webkit.URLUtilCompat
 import com.infomaniak.core.login.ApiToken
 import com.infomaniak.core.network.utils.await
 import com.infomaniak.core.sentry.SentryLog
@@ -61,6 +62,24 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import okhttp3.Response
 import java.io.IOException
+
+// Skip quoted strings so embedded semicolons cannot introduce a filename* parameter.
+private val dispositionValues = Regex("""("(?:[^"\\]++|\\.)*+")|;\s*filename\*\s*=\s*[^;\s]+""", RegexOption.IGNORE_CASE)
+
+internal fun downloadFilename(contentDisposition: String?, suggestedFilename: String?, lastPathSegment: String?): String {
+    val headerFilename = contentDisposition?.let { header ->
+        // WebKit 1.14 decodes a literal '+' in filename* as "2b" instead of "+".
+        val normalized = dispositionValues.replace(header) { match ->
+            if (match.groups[1] != null) match.value else match.value.replace("+", "%2B")
+        }
+        URLUtilCompat.getFilenameFromContentDisposition(normalized)
+    }
+    return sequenceOf(headerFilename, suggestedFilename, lastPathSegment)
+        .filterNotNull()
+        .map { it.substringAfterLast('/').substringAfterLast('\\').trim() }
+        .firstOrNull { it.isNotEmpty() && it != "." && it != ".." && it.none(Char::isISOControl) }
+        ?: "download"
+}
 
 internal data class DownloadKey(val userId: Int, val url: HttpUrl)
 
@@ -282,11 +301,7 @@ class WebViewUtils(
             httpClient.newCall(Request.Builder().url(downloadUrl).head().build()).await()
         }
 
-        val filename = sequenceOf(contentDisposition?.let(::extractFilename), suggestedFilename, uri.lastPathSegment)
-            .filterNotNull()
-            .map { it.substringAfterLast('/').substringAfterLast('\\').trim() }
-            .firstOrNull { it.isNotEmpty() && it != "." && it != ".." && it.none(Char::isISOControl) }
-            ?: "download"
+        val filename = downloadFilename(contentDisposition, suggestedFilename, uri.lastPathSegment)
 
         return DownloadManager.Request(uri).apply {
             setTitle(filename)
@@ -296,17 +311,6 @@ class WebViewUtils(
             // API 37 AOSP DownloadManager has a bug where the in-progress notification stays at 0% after the completion
             // notification shows up, and is never discarded.
             setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-        }
-    }
-
-    private fun extractFilename(contentDisposition: String): String? {
-        return when {
-            contentDisposition.contains("filename=") -> {
-                val start = contentDisposition.indexOf("filename=") + 9
-                val end = contentDisposition.indexOf('"', start + 1).takeIf { it > 0 } ?: contentDisposition.length
-                contentDisposition.substring(start, end).trim('"', ' ')
-            }
-            else -> null
         }
     }
 

@@ -12,6 +12,30 @@ import org.junit.Test
 import java.io.IOException
 
 class DownloadMetadataTest {
+    @Test
+    fun `encoded filename takes priority in either parameter order`() {
+        val plain = "filename=fallback.pdf"
+        val encoded = "FileName*=UTF-8'fr'caf%C3%A9%20A+B.pdf"
+        for (parameters in listOf("$plain; $encoded", "$encoded; $plain")) {
+            assertEquals("caf\u00e9 A+B.pdf", downloadFilename("attachment; $parameters", null, null))
+        }
+    }
+
+    @Test
+    fun `parameter names ignore case and only quoted filenames include semicolons`() {
+        assertEquals("file.txt", downloadFilename("attachment; FILENAME=file.txt; size=12", null, null))
+        assertEquals("a;b.txt", downloadFilename("attachment; filename=\"a;b.txt\"; size=12", null, null))
+        assertEquals("a+b.txt", downloadFilename("attachment; filename=\"a+b.txt\"", null, null))
+    }
+
+    @Test
+    fun `invalid encoding falls back and decoded names are sanitized`() {
+        val malformed = "attachment; filename*=UTF-8''bad%ZZ; filename=plain.txt"
+        assertEquals("plain.txt", downloadFilename(malformed, null, null))
+        assertEquals("file.txt", downloadFilename("attachment; filename*=UTF-8''..%2Ffile.txt", null, null))
+        assertEquals("safe.txt", downloadFilename("attachment; filename*=UTF-8''bad%0A.txt", "safe.txt", null))
+    }
+
     private val disposition = "attachment; filename=\"report.pdf\""
 
     private fun response(code: Int) = Response.Builder()
