@@ -64,9 +64,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
-import java.io.File
 import java.io.IOException
-import java.nio.file.Files
+import java.util.UUID
 
 // Skip quoted strings so embedded semicolons cannot introduce a filename* parameter.
 private val dispositionValues = Regex("""("(?:[^"\\]++|\\.)*+")|;\s*filename\*\s*=\s*[^;\s]+""", RegexOption.IGNORE_CASE)
@@ -86,10 +85,10 @@ internal fun downloadFilename(contentDisposition: String?, suggestedFilename: St
         ?: "download"
 }
 
-internal fun allocateDownloadDestination(downloads: File, filename: String): File {
-    require(filename.isNotEmpty() && filename != "." && filename != ".." && File(filename).name == filename)
-    // Reserve the directory atomically; DownloadManager must create the file itself.
-    return Files.createTempDirectory(downloads.toPath(), "download-").resolve(filename).toFile()
+internal fun downloadDestinationName(filename: String): String {
+    require(filename.isNotBlank() && filename != "." && filename != "..")
+    require('/' !in filename && '\\' !in filename)
+    return "${UUID.randomUUID()}-$filename"
 }
 
 internal class DownloadQueue(queueCapacity: Int = 5, private val maxActiveDownloads: Int = 2) {
@@ -278,19 +277,7 @@ class WebViewUtils(
                 ) { filename, accessToken ->
                     val request = buildDownloadRequest(requestUrl, filename)
                     request.addRequestHeader("Authorization", "Bearer $accessToken")
-                    val downloads = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
-                        ?: throw IOException("Download directory unavailable")
-                    val destination = allocateDownloadDestination(downloads, filename)
-                    var enqueued = false
-                    try {
-                        request.setDestinationUri(Uri.fromFile(destination))
-                        if (manager.enqueue(request) < 0) throw IOException("DownloadManager rejected request")
-                        enqueued = true
-                    } finally {
-                        if (!enqueued && destination.parentFile?.delete() == false) {
-                            SentryLog.w("WebViewUtils", "Could not remove unused download directory")
-                        }
-                    }
+                    if (manager.enqueue(request) < 0) throw IOException("DownloadManager rejected request")
                 }
                 if (!started) {
                     SentryLog.w("WebViewUtils", "Skipped download because the initiating account is no longer valid")
@@ -344,6 +331,8 @@ class WebViewUtils(
     private fun buildDownloadRequest(downloadUrl: HttpUrl, filename: String): DownloadManager.Request {
         return DownloadManager.Request(downloadUrl.toString().toUri()).apply {
             setTitle(filename)
+            // DownloadManager appends the subpath as an already-encoded URI segment.
+            setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, Uri.encode(downloadDestinationName(filename)))
             setAllowedNetworkTypes(DownloadManager.Request.NETWORK_MOBILE or DownloadManager.Request.NETWORK_WIFI)
             // API 37 AOSP DownloadManager has a bug where the in-progress notification stays at 0% after the completion
             // notification shows up, and is never discarded.
