@@ -25,7 +25,7 @@ class UploadSessionTest {
     @Test
     fun `malformed percent escapes reject the upload before either session header is set`() {
         for (value in listOf("bad%", "bad%2", "bad%ZZ", "valid%20prefix%G1")) {
-            for (cookies in listOf("XSRF-TOKEN=$value", "euria_preprod_XSRF-TOKEN=$value; XSRF-TOKEN=fallback")) {
+            for (cookies in listOf("XSRF-TOKEN=$value", "EURIA-API-XSRF-TOKEN=$value; XSRF-TOKEN=fallback")) {
                 val builder = Request.Builder().url("https://example.test/api/1/accounts/1/files")
                 assertThrows(IllegalArgumentException::class.java) { builder.addUploadSession(cookies) }
                 val request = builder.build()
@@ -37,8 +37,8 @@ class UploadSessionTest {
 
     @Test
     fun `selects the Euria cookie when multiple services have XSRF cookies`() {
-        val euria = "euria_preprod_XSRF-TOKEN=a%2Bb%3D"
-        val other = "other_XSRF-TOKEN=wrong"
+        val euria = "EURIA-API-XSRF-TOKEN=a%2Bb%3D"
+        val other = "WC-XSRF-TOKEN=wrong; euria_preprod_XSRF-TOKEN=obsolete"
         for (cookies in listOf("$other; $euria", "$euria; $other", "XSRF-TOKEN=wrong; $euria")) {
             val request = request(cookies)
             assertEquals(cookies, request.header("Cookie"))
@@ -47,9 +47,20 @@ class UploadSessionTest {
     }
 
     @Test
-    fun `does not select an unrelated or ambiguous token`() {
-        assertNull(request("other_XSRF-TOKEN=euria").header("X-XSRF-TOKEN"))
-        assertNull(request("euria_XSRF=one; euria_XSRF=two").header("X-XSRF-TOKEN"))
+    fun `only exact case-sensitive names affect selection`() {
+        val unrelated = "euria_preprod_XSRF-TOKEN=old; euria-api-xsrf-token=wrong; EURIA-API-XSRF-TOKEN-OLD=other"
+        assertNull(request(unrelated).header("X-XSRF-TOKEN"))
+        assertEquals("generic", request("$unrelated; XSRF-TOKEN=generic").header("X-XSRF-TOKEN"))
+    }
+
+    @Test
+    fun `identical duplicates are accepted but conflicts and empty values never trigger fallback`() {
+        for (name in listOf("EURIA-API-XSRF-TOKEN", "XSRF-TOKEN")) {
+            val fallback = if (name == "XSRF-TOKEN") "" else "; XSRF-TOKEN=generic"
+            assertEquals("one", request("$name=one; $name=one$fallback").header("X-XSRF-TOKEN"))
+            assertNull(request("$name=one; $name=two$fallback").header("X-XSRF-TOKEN"))
+            assertNull(request("$name=$fallback").header("X-XSRF-TOKEN"))
+        }
     }
 
     @Test
