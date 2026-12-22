@@ -74,7 +74,6 @@ internal fun createUploadClient(apiToken: String): OkHttpClient =
 internal fun Request.Builder.addUploadSession(cookies: String?) {
     if (cookies.isNullOrBlank()) return
 
-    header("Cookie", cookies)
     val entries = cookies.split(';')
         .map { it.trim() }
         .filter { '=' in it }
@@ -90,6 +89,7 @@ internal fun Request.Builder.addUploadSession(cookies: String?) {
         // Cookie values are percent-encoded, not form data: a literal '+' must stay intact.
         header("X-XSRF-TOKEN", URLDecoder.decode(token.replace("+", "%2B"), "UTF-8"))
     }
+    header("Cookie", cookies)
 }
 
 @Singleton
