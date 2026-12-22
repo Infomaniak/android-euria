@@ -28,6 +28,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.core.net.toUri
 import com.infomaniak.core.common.extensions.goToAppStore
+import com.infomaniak.core.sentry.SentryLog
 import com.infomaniak.euria.BuildConfig
 import com.infomaniak.euria.EURIA_MAIN_URL
 import com.infomaniak.euria.utils.extensions.getRedirectDownloadLinksScript
@@ -38,6 +39,9 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 private const val DOWNLOAD_COOLDOWN_MS = 1_500L
 private const val FILENAME_FRAGMENT = "euria-filename="
+
+internal fun isUserDownloadNavigation(isMainFrame: Boolean, hasGesture: Boolean, isRedirect: Boolean): Boolean =
+    isMainFrame && hasGesture && !isRedirect
 
 class CustomWebViewClient(
     private val onPageSuccessfullyLoaded: (WebView) -> Unit,
@@ -67,6 +71,11 @@ class CustomWebViewClient(
         val navigation = url.toHttpUrlOrNull() ?: return true
         if (!navigation.isTrustedOrigin(euriaOrigin)) return true
         if (!navigation.isDownloadLink()) return false
+
+        if (!isUserDownloadNavigation(request.isForMainFrame, request.hasGesture(), request.isRedirect)) {
+            SentryLog.w("CustomWebViewClient", "Blocked download without a direct main-frame user action")
+            return true
+        }
 
         triggerDownloadOnce(url.substringBefore('#'), suggestedFilename(uri.fragment))
         return true

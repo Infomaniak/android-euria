@@ -31,6 +31,14 @@ import org.junit.Test
 class JavascriptBridgeSecurityTest {
 
     @Test
+    fun `only direct main frame user gestures can start downloads`() {
+        assertTrue(isUserDownloadNavigation(isMainFrame = true, hasGesture = true, isRedirect = false))
+        assertFalse(isUserDownloadNavigation(isMainFrame = false, hasGesture = true, isRedirect = false))
+        assertFalse(isUserDownloadNavigation(isMainFrame = true, hasGesture = false, isRedirect = false))
+        assertFalse(isUserDownloadNavigation(isMainFrame = true, hasGesture = true, isRedirect = true))
+    }
+
+    @Test
     fun `downloads require the configured HTTPS origin and download path`() {
         val origin = "https://euria.infomaniak.com".toHttpUrl()
         val valid = "https://euria.infomaniak.com:443/files/1/download?version=2#euria-filename=test.pdf"
