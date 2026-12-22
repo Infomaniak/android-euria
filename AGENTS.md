@@ -125,6 +125,8 @@ Use `setDestinationInExternalFilesDir` with a UUID-prefixed filename directly in
 
 The WebView suppresses repeat taps on the same URL for 1.5 seconds. After that, the same file can be downloaded again even while the first copy is pending or active, subject to the five-request queue and two-transfer limit.
 
+Downloads paused with `PAUSED_WAITING_TO_RETRY` do not occupy admission slots. Android may resume them independently. Other paused downloads still count toward the limit.
+
 Authenticated metadata HEAD requests follow at most five same-origin HTTPS redirects. Unsafe redirects block enqueue, not just filename lookup. Android's `DownloadManager` controls the subsequent GET and does not expose redirect validation. HEAD cannot guarantee credential isolation for a different GET redirect chain; download endpoints must not redirect authenticated GETs outside the trusted HTTPS origin.
 
 ### File Upload

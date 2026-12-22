@@ -104,6 +104,12 @@ internal class DownloadQueue(queueCapacity: Int = 5, private val maxActiveDownlo
         return true
     }
 
+    fun occupiesSlot(status: Int, reason: Int): Boolean = when (status) {
+        DownloadManager.STATUS_PENDING, DownloadManager.STATUS_RUNNING -> true
+        DownloadManager.STATUS_PAUSED -> reason != DownloadManager.PAUSED_WAITING_TO_RETRY
+        else -> false
+    }
+
     fun canStart(activeCount: Int): Boolean = activeCount < maxActiveDownloads
 }
 
@@ -260,7 +266,15 @@ class WebViewUtils(
                         return@submit
                     }
                 val statuses = DownloadManager.STATUS_PENDING or DownloadManager.STATUS_RUNNING or DownloadManager.STATUS_PAUSED
-                val activeCount = manager.query(DownloadManager.Query().setFilterByStatus(statuses))?.use { it.count }
+                val activeCount = manager.query(DownloadManager.Query().setFilterByStatus(statuses))?.use { cursor ->
+                    val status = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)
+                    val reason = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON)
+                    var count = 0
+                    while (cursor.moveToNext()) {
+                        if (downloadQueue.occupiesSlot(cursor.getInt(status), cursor.getInt(reason))) count++
+                    }
+                    count
+                }
                 if (activeCount == null) {
                     SentryLog.e("WebViewUtils", "Could not query active downloads")
                     return@submit

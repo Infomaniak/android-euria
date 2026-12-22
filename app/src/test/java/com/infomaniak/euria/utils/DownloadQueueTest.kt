@@ -1,5 +1,6 @@
 package com.infomaniak.euria.utils
 
+import android.app.DownloadManager
 import com.infomaniak.euria.webview.DownloadCooldown
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
@@ -14,6 +15,19 @@ import org.junit.Test
 
 class DownloadQueueTest {
     private val queue = DownloadQueue()
+
+    @Test
+    fun `two paused retries leave room for manual downloads but other pauses still count`() {
+        val retries = List(2) { DownloadManager.STATUS_PAUSED to DownloadManager.PAUSED_WAITING_TO_RETRY }
+        val occupied = retries.count { (status, reason) -> queue.occupiesSlot(status, reason) }
+        assertEquals(0, occupied)
+        assertTrue(queue.canStart(occupied))
+        assertTrue(queue.occupiesSlot(DownloadManager.STATUS_PAUSED, DownloadManager.PAUSED_WAITING_FOR_NETWORK))
+        assertTrue(queue.occupiesSlot(DownloadManager.STATUS_PAUSED, DownloadManager.PAUSED_QUEUED_FOR_WIFI))
+        assertTrue(queue.occupiesSlot(DownloadManager.STATUS_PENDING, 0))
+        assertTrue(queue.occupiesSlot(DownloadManager.STATUS_RUNNING, 0))
+        assertFalse(queue.occupiesSlot(DownloadManager.STATUS_FAILED, DownloadManager.ERROR_FILE_ERROR))
+    }
 
     @Test(timeout = 5000)
     fun `one preparing and four waiting exhaust capacity until cancellation`() = runBlocking {
