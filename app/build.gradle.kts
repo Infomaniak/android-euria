@@ -167,4 +167,5 @@ dependencies {
     implementation(core.material)
 
     testImplementation(core.junit)
+    testImplementation("com.squareup.okhttp3:okhttp-tls:${core.versions.okhttp.get()}")
 }

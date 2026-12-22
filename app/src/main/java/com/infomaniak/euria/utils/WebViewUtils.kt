@@ -45,6 +45,7 @@ import com.infomaniak.core.ui.view.utils.toDp
 import com.infomaniak.euria.EURIA_MAIN_URL
 import com.infomaniak.euria.MainActivity.Companion.EXTRA_QUERY
 import com.infomaniak.euria.R
+import com.infomaniak.euria.utils.extensions.isTrustedOrigin
 import com.infomaniak.euria.utils.extensions.trustedDownloadUrlOrNull
 import com.infomaniak.euria.webview.CustomWebChromeClient
 import com.infomaniak.euria.webview.JavascriptBridge
@@ -59,6 +60,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import java.io.File
@@ -111,6 +113,26 @@ internal class DownloadQueue(private val queueCapacity: Int = 5, private val max
 }
 
 private val downloadQueue = DownloadQueue()
+
+internal class UnsafeDownloadRedirect : SecurityException()
+
+// Only HEAD is controlled here. DownloadManager handles GET redirects independently.
+internal suspend fun downloadHead(client: OkHttpClient, origin: HttpUrl): Response {
+    val http = client.newBuilder().followRedirects(false).followSslRedirects(false).build()
+    var url = origin
+    repeat(6) {
+        val response = http.newCall(Request.Builder().url(url).head().build()).await()
+        if (!response.isRedirect) return response
+        url = response.use {
+            val target = it.header("Location")?.let(url::resolve) ?: throw UnsafeDownloadRedirect()
+            if (!target.isTrustedOrigin(origin) || target.username.isNotEmpty() || target.password.isNotEmpty()) {
+                throw UnsafeDownloadRedirect()
+            }
+            target
+        }
+    }
+    throw UnsafeDownloadRedirect()
+}
 
 internal suspend fun downloadContentDisposition(
     onFailure: () -> Unit,
@@ -289,6 +311,9 @@ class WebViewUtils(
                 currentCoroutineContext().ensureActive()
                 SentryLog.w("WebViewUtils", "Failed to prepare or enqueue download")
                 return@submit
+            } catch (_: UnsafeDownloadRedirect) {
+                SentryLog.w("WebViewUtils", "Blocked unsafe or excessive download redirects")
+                return@submit
             } catch (_: SecurityException) {
                 SentryLog.e("WebViewUtils", "Download permission denied")
                 return@submit
@@ -319,7 +344,7 @@ class WebViewUtils(
         val contentDisposition = downloadContentDisposition(
             onFailure = { SentryLog.w("WebViewUtils", "Download metadata unavailable; using fallback filename") },
         ) {
-            httpClient.newCall(Request.Builder().url(downloadUrl).head().build()).await()
+            downloadHead(httpClient, downloadUrl)
         }
 
         return downloadFilename(contentDisposition, suggestedFilename, uri.lastPathSegment)

@@ -43,9 +43,17 @@ class JavascriptBridgeSecurityTest {
     @Test
     fun `only direct main frame user gestures can start downloads`() {
         assertTrue(isUserDownloadNavigation(isMainFrame = true, hasGesture = true, isRedirect = false))
-        assertFalse(isUserDownloadNavigation(isMainFrame = false, hasGesture = true, isRedirect = false))
         assertFalse(isUserDownloadNavigation(isMainFrame = true, hasGesture = false, isRedirect = false))
         assertFalse(isUserDownloadNavigation(isMainFrame = true, hasGesture = true, isRedirect = true))
+    }
+
+    @Test
+    fun `subframes never initiate native downloads even with a gesture`() {
+        for (gesture in listOf(true, false)) {
+            for (redirect in listOf(true, false)) {
+                assertFalse(isUserDownloadNavigation(isMainFrame = false, hasGesture = gesture, isRedirect = redirect))
+            }
+        }
     }
 
     @Test

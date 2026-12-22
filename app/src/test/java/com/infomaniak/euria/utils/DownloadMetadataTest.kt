@@ -1,6 +1,10 @@
 package com.infomaniak.euria.utils
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.Protocol
 import okhttp3.Request
@@ -37,6 +41,25 @@ class DownloadMetadataTest {
     }
 
     private val disposition = "attachment; filename=\"report.pdf\""
+
+    @Test
+    fun `encoded separators and unsafe fallback names cannot select a parent directory`() {
+        for (separator in listOf("%2f", "%5C")) {
+            val header = "attachment; filename*=UTF-8''..${separator}folder${separator}report.pdf"
+            assertEquals("report.pdf", downloadFilename(header, null, null))
+        }
+        assertEquals("safe.txt", downloadFilename(null, "../..", "folder\\safe.txt"))
+        assertEquals("download", downloadFilename(null, "bad\u0000name", ".."))
+    }
+
+    @Test
+    fun `cancelling suspended HEAD does not continue with a fallback filename`() = runBlocking {
+        val job = launch(start = CoroutineStart.UNDISPATCHED) {
+            downloadContentDisposition({ error("Unexpected fallback") }) { awaitCancellation() }
+            error("Unexpected continuation")
+        }
+        job.cancelAndJoin()
+    }
 
     private fun response(code: Int) = Response.Builder()
         .request(Request.Builder().url("https://example.test/download").head().build())

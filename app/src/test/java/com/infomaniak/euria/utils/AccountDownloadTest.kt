@@ -20,6 +20,19 @@ class AccountDownloadTest {
     private fun token(id: Int, value: String) = ApiToken(accessToken = value, tokenType = "Bearer", userId = id)
 
     @Test
+    fun `missing or empty access tokens stop before HEAD`() = runBlocking {
+        for (credential in listOf(null, token(1, ""), token(1, " "))) {
+            assertFalse(enqueueAccountDownload<Unit>(
+                userId = 1,
+                currentUserId = { activeId },
+                tokenFor = { credential },
+                prepare = { error("Unexpected HEAD") },
+                enqueue = { _, _ -> error("Unexpected download") },
+            ))
+        }
+    }
+
+    @Test
     fun `cancellation during preparation prevents enqueue even without another suspension`() = runBlocking {
         val job = launch {
             enqueueAccountDownload(

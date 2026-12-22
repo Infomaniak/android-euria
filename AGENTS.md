@@ -119,6 +119,10 @@ Euria is a **thin Android shell** around a web application hosted at `https://eu
 4. After login → token and language are injected as cookies; the WebView loads `EURIA_MAIN_URL`
 5. Logout clears cookies, `WebStorage`, and removes the user from the DB
 
+### File Download
+
+Authenticated metadata HEAD requests follow at most five same-origin HTTPS redirects. Unsafe redirects block enqueue, not just filename lookup. Android's `DownloadManager` controls the subsequent GET and does not expose redirect validation. HEAD cannot guarantee credential isolation for a different GET redirect chain; download endpoints must not redirect authenticated GETs outside the trusted HTTPS origin.
+
 ### File Upload
 
 `UploadManager` handles both camera captures (JPEG bitmaps) and file picker URIs:
@@ -215,4 +219,3 @@ rg -n "class.*Worker" app/src/
   `ksp(core.hilt.androidx.compiler)` instead of `core.plugins.kapt` + `kapt(...)`. Also use Core's Hilt version
   (`core.plugins.dagger.hilt`, `core.hilt.android`, `core.hilt.work`) rather than a locally pinned Hilt version in
   `gradle/libs.versions.toml` — older Hilt versions (e.g. 2.57.2) are incompatible with AGP 9.
-
