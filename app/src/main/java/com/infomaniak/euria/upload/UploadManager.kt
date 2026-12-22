@@ -71,18 +71,17 @@ internal fun createUploadClient(apiToken: String): OkHttpClient =
         .readTimeout(1, TimeUnit.MINUTES)
         .build()
 
+// Production and preproduction use the same case-sensitive cookie name.
+private const val EURIA_XSRF_COOKIE = "EURIA-API-XSRF-TOKEN"
+
 internal fun Request.Builder.addUploadSession(cookies: String?) {
     if (cookies.isNullOrBlank()) return
 
     val entries = cookies.split(';')
         .map { it.trim() }
         .filter { '=' in it }
-    // The WebView can also hold XSRF cookies for other Infomaniak services.
-    val euriaCookies = entries.filter {
-        val name = it.substringBefore('=')
-        name.contains("euria", ignoreCase = true) && name.contains("xsrf", ignoreCase = true)
-    }
-    val token = euriaCookies.ifEmpty { entries.filter { it.startsWith("XSRF-TOKEN=") } }
+    val token = entries.filter { it.substringBefore('=') == EURIA_XSRF_COOKIE }
+        .ifEmpty { entries.filter { it.substringBefore('=') == "XSRF-TOKEN" } }
         .map { it.substringAfter('=') }.distinct().singleOrNull()
 
     if (!token.isNullOrBlank()) {
