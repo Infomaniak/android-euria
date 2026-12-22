@@ -56,6 +56,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
@@ -91,25 +92,20 @@ internal fun allocateDownloadDestination(downloads: File, filename: String): Fil
     return Files.createTempDirectory(downloads.toPath(), "download-").resolve(filename).toFile()
 }
 
-internal data class DownloadKey(val userId: Int, val url: HttpUrl)
-
-internal class DownloadQueue(private val queueCapacity: Int = 5, private val maxActiveDownloads: Int = 2) {
-    private val pending = mutableSetOf<DownloadKey>()
+internal class DownloadQueue(queueCapacity: Int = 5, private val maxActiveDownloads: Int = 2) {
+    private val slots = Semaphore(queueCapacity)
     // Serialize the DownloadManager count through enqueue so two requests cannot claim the last slot.
     private val admission = Mutex()
 
-    fun submit(scope: CoroutineScope, key: DownloadKey, block: suspend () -> Unit): Boolean {
-        synchronized(pending) {
-            if (pending.size >= queueCapacity || !pending.add(key)) return false
-        }
+    fun submit(scope: CoroutineScope, block: suspend () -> Unit): Boolean {
+        if (!slots.tryAcquire()) return false
         scope.launch(Dispatchers.IO) {
             admission.withLock { block() }
-        }.invokeOnCompletion { synchronized(pending) { pending.remove(key) } }
+        }.invokeOnCompletion { slots.release() }
         return true
     }
 
-    fun canStart(url: HttpUrl, activeUrls: List<String>): Boolean =
-        activeUrls.size < maxActiveDownloads && url.toString() !in activeUrls
+    fun canStart(activeCount: Int): Boolean = activeCount < maxActiveDownloads
 }
 
 private val downloadQueue = DownloadQueue()
@@ -256,8 +252,8 @@ class WebViewUtils(
             SentryLog.w("WebViewUtils", "Blocked an untrusted download URL")
             return
         }
-        val key = DownloadKey(userId, downloadUrl.newBuilder().fragment(null).build())
-        val accepted = downloadQueue.submit(scope, key) {
+        val requestUrl = downloadUrl.newBuilder().fragment(null).build()
+        val accepted = downloadQueue.submit(scope) {
             try {
                 val manager = context.getSystemService(DownloadManager::class.java)
                     ?: run {
@@ -265,27 +261,22 @@ class WebViewUtils(
                         return@submit
                     }
                 val statuses = DownloadManager.STATUS_PENDING or DownloadManager.STATUS_RUNNING or DownloadManager.STATUS_PAUSED
-                val active = manager.query(DownloadManager.Query().setFilterByStatus(statuses))?.use { cursor ->
-                    val uri = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_URI)
-                    buildList {
-                        while (cursor.moveToNext()) add(cursor.getString(uri))
-                    }
-                }
-                if (active == null) {
+                val activeCount = manager.query(DownloadManager.Query().setFilterByStatus(statuses))?.use { it.count }
+                if (activeCount == null) {
                     SentryLog.e("WebViewUtils", "Could not query active downloads")
                     return@submit
                 }
-                if (!downloadQueue.canStart(key.url, active)) {
-                    SentryLog.w("WebViewUtils", "Download already requested or no available DownloadManager slot")
+                if (!downloadQueue.canStart(activeCount)) {
+                    SentryLog.w("WebViewUtils", "No available DownloadManager slot")
                     return@submit
                 }
                 val started = enqueueAccountDownload(
                     userId = userId,
                     currentUserId = { AccountUtils.currentUserId },
                     tokenFor = { AccountUtils.getUserById(it)?.apiToken },
-                    prepare = { id -> resolveDownloadFilename(key.url, id, suggestedFilename) },
+                    prepare = { id -> resolveDownloadFilename(requestUrl, id, suggestedFilename) },
                 ) { filename, accessToken ->
-                    val request = buildDownloadRequest(key.url, filename)
+                    val request = buildDownloadRequest(requestUrl, filename)
                     request.addRequestHeader("Authorization", "Bearer $accessToken")
                     val downloads = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
                         ?: throw IOException("Download directory unavailable")
@@ -331,7 +322,7 @@ class WebViewUtils(
                 Toast.makeText(context, R.string.downloadStarted, Toast.LENGTH_SHORT).show()
             }
         }
-        if (!accepted) SentryLog.w("WebViewUtils", "Download already queued or queue full")
+        if (!accepted) SentryLog.w("WebViewUtils", "Download queue full")
     }
 
     private suspend fun resolveDownloadFilename(
