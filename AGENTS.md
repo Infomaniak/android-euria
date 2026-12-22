@@ -121,7 +121,7 @@ Euria is a **thin Android shell** around a web application hosted at `https://eu
 
 ### File Download
 
-Use `setDestinationInExternalFilesDir` with a UUID-prefixed filename directly in the app's Downloads folder. Keep the original filename as the notification title. Avoid per-download temporary directories: Android's download service can be denied access.
+Use `setDestinationInExternalFilesDir` directly in the app's Downloads folder. If `UUID-originalFilename` exceeds 255 UTF-8 bytes, use `UUID.ext` or just `UUID` if the extension is missing or too long. Keep the original filename as the notification title. Avoid per-download temporary directories: Android's download service can be denied access.
 
 The WebView suppresses repeat taps on the same URL for 1.5 seconds. After that, the same file can be downloaded again even while the first copy is pending or active, subject to the five-request queue and two-transfer limit.
 

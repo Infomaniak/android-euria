@@ -85,10 +85,19 @@ internal fun downloadFilename(contentDisposition: String?, suggestedFilename: St
         ?: "download"
 }
 
+private const val MAX_DESTINATION_BYTES = 255
+
 internal fun downloadDestinationName(filename: String): String {
     require(filename.isNotBlank() && filename != "." && filename != "..")
     require('/' !in filename && '\\' !in filename)
-    return "${UUID.randomUUID()}-$filename"
+    val uuid = UUID.randomUUID().toString()
+    val destination = "$uuid-$filename"
+    if (destination.toByteArray().size <= MAX_DESTINATION_BYTES) return destination
+
+    val dot = filename.lastIndexOf('.')
+    if (dot <= 0 || dot == filename.lastIndex) return uuid
+    val fallback = uuid + filename.substring(dot)
+    return if (fallback.toByteArray().size <= MAX_DESTINATION_BYTES) fallback else uuid
 }
 
 internal class DownloadQueue(queueCapacity: Int = 5, private val maxActiveDownloads: Int = 2) {
