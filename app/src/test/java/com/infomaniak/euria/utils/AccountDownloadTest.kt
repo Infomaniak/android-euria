@@ -4,6 +4,8 @@ import com.infomaniak.core.login.ApiToken
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,6 +18,22 @@ class AccountDownloadTest {
     private val queued = mutableListOf<Pair<Int, String>>()
 
     private fun token(id: Int, value: String) = ApiToken(accessToken = value, tokenType = "Bearer", userId = id)
+
+    @Test
+    fun `cancellation during preparation prevents enqueue even without another suspension`() = runBlocking {
+        val job = launch {
+            enqueueAccountDownload(
+                userId = activeId,
+                currentUserId = { activeId },
+                tokenFor = { tokens[it] },
+                prepare = { id -> cancel(); id },
+                enqueue = { id, value -> queued.add(id to value) },
+            )
+        }
+        job.join()
+        assertTrue(job.isCancelled)
+        assertTrue(queued.isEmpty())
+    }
 
     private fun downloadWhile(change: () -> Unit) = runBlocking {
         val head = CompletableDeferred<Unit>()

@@ -23,6 +23,7 @@ import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.database.SQLException
 import android.net.Uri
 import android.os.Environment
 import android.webkit.CookieManager
@@ -46,8 +47,11 @@ import com.infomaniak.euria.R
 import com.infomaniak.euria.utils.extensions.trustedDownloadUrlOrNull
 import com.infomaniak.euria.webview.CustomWebChromeClient
 import com.infomaniak.euria.webview.JavascriptBridge
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -96,6 +100,7 @@ internal suspend fun <T> enqueueAccountDownload(
     val request = prepare(userId)
     // HEAD can refresh the token or outlive the initiating account.
     val accessToken = activeToken() ?: return false
+    currentCoroutineContext().ensureActive()
     enqueue(request, accessToken)
     return true
 }
@@ -200,7 +205,11 @@ class WebViewUtils(
                         while (cursor.moveToNext()) add(cursor.getString(uri))
                     }
                 }
-                if (active == null || !downloadQueue.canStart(key.url, active)) {
+                if (active == null) {
+                    SentryLog.e("WebViewUtils", "Could not query active downloads")
+                    return@submit
+                }
+                if (!downloadQueue.canStart(key.url, active)) {
                     SentryLog.w("WebViewUtils", "Download already requested or no available DownloadManager slot")
                     return@submit
                 }
@@ -217,15 +226,27 @@ class WebViewUtils(
                     SentryLog.w("WebViewUtils", "Skipped download because the initiating account is no longer valid")
                     return@submit
                 }
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(context, R.string.downloadStarted, Toast.LENGTH_SHORT).show()
-                }
+            } catch (exception: CancellationException) {
+                throw exception
             } catch (_: IOException) {
+                currentCoroutineContext().ensureActive()
                 SentryLog.w("WebViewUtils", "Failed to prepare or enqueue download")
+                return@submit
             } catch (_: SecurityException) {
                 SentryLog.e("WebViewUtils", "Download permission denied")
+                return@submit
             } catch (_: IllegalArgumentException) {
                 SentryLog.e("WebViewUtils", "Invalid download request")
+                return@submit
+            } catch (_: IllegalStateException) {
+                SentryLog.e("WebViewUtils", "Download initialization unavailable")
+                return@submit
+            } catch (_: SQLException) {
+                SentryLog.e("WebViewUtils", "Database error during download initialization")
+                return@submit
+            }
+            withContext(Dispatchers.Main) {
+                Toast.makeText(context, R.string.downloadStarted, Toast.LENGTH_SHORT).show()
             }
         }
         if (!accepted) SentryLog.w("WebViewUtils", "Download already queued or queue full")
