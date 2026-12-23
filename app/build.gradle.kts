@@ -150,6 +150,7 @@ dependencies {
     implementation(libs.accompanist.permissions)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.splashscreen)
+    implementation(libs.androidx.webkit)
     implementation(libs.compose.ui.android)
 
     // Hilt

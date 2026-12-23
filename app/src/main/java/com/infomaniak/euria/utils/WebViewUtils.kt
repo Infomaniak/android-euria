@@ -29,6 +29,7 @@ import android.webkit.CookieManager
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebView
+import android.widget.Toast
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -39,11 +40,13 @@ import com.infomaniak.core.network.utils.await
 import com.infomaniak.core.ui.view.utils.toDp
 import com.infomaniak.euria.EURIA_MAIN_URL
 import com.infomaniak.euria.MainActivity.Companion.EXTRA_QUERY
+import com.infomaniak.euria.R
 import com.infomaniak.euria.webview.CustomWebChromeClient
 import com.infomaniak.euria.webview.JavascriptBridge
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 
@@ -150,6 +153,9 @@ class WebViewUtils(
                 }
 
                 (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(context, R.string.downloadStarted, Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }

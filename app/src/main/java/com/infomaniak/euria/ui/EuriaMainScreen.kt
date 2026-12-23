@@ -41,6 +41,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.rememberMultiplePermissionsState
 import com.infomaniak.core.inappreview.reviewmanagers.InAppReviewManager
@@ -53,6 +55,7 @@ import com.infomaniak.euria.ui.components.ReviewAlertDialog
 import com.infomaniak.euria.upload.UploadManager
 import com.infomaniak.euria.utils.WebViewUtils
 import com.infomaniak.euria.utils.extensions.escapeForJavascriptString
+import com.infomaniak.euria.utils.extensions.getRedirectDownloadLinksScript
 import com.infomaniak.euria.webview.CustomWebViewClient
 import com.infomaniak.euria.webview.JavascriptBridge
 import kotlinx.coroutines.flow.collectLatest
@@ -149,6 +152,13 @@ fun EuriaMainScreen(
         ),
         getWebView = { webView ->
             webView.addJavascriptInterface(webViewUtils.javascriptBridge, JavascriptBridge.NAME)
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                WebViewCompat.addDocumentStartJavaScript(
+                    webView,
+                    webView.context.getRedirectDownloadLinksScript(),
+                    setOf(EURIA_MAIN_URL),
+                )
+            }
             currentWebview = webView
             webViewUtils.webView = webView
         },
