@@ -30,6 +30,7 @@ import com.infomaniak.core.common.dynamicLazyMap
 import com.infomaniak.core.common.extensions.goToAppStore
 import com.infomaniak.euria.BuildConfig
 import com.infomaniak.euria.EURIA_MAIN_URL
+import com.infomaniak.euria.utils.extensions.getRedirectDownloadLinksScript
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -119,6 +120,9 @@ class CustomWebViewClient(
 
     override fun onPageFinished(view: WebView, url: String?) {
         super.onPageFinished(view, url)
+        // For webviews that evaluate the script onDocumentStart, no need to check if it's already
+        // injected since __euriaDownloadLinksHooked flag prevents a double hook.
+        view.evaluateJavascript(view.context.getRedirectDownloadLinksScript(), null)
         if (!hasReceivedError) onPageSuccessfullyLoaded(view)
     }
 

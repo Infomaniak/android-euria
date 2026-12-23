@@ -20,6 +20,7 @@
     <string name="contentDescriptionChat">Chatta med Euria</string>
     <string name="contentDescriptionEphemeralChat">Tillfällig chatt</string>
     <string name="contentDescriptionMicrophone">Röstchatt</string>
+    <string name="downloadStarted">Nedladdning startad</string>
     <string name="noNetworkDescription">Kontrollera din internetanslutning och försök igen för att återuppta konversationen</string>
     <string name="noNetworkTitle">Ingen internetåtkomst</string>
     <string name="noWebViewAvailable">Appen kräver WebView-komponenten för att fungera. Aktivera eller uppdatera den från Play Store.</string>

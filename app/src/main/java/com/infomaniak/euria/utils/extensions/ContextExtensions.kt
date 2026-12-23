@@ -19,10 +19,19 @@
 package com.infomaniak.euria.utils.extensions
 
 import android.content.Context
+import androidx.annotation.RawRes
 import com.infomaniak.core.login.InfomaniakLogin
 import com.infomaniak.core.network.LOGIN_ENDPOINT_URL
 import com.infomaniak.core.sentry.SentryLog
 import com.infomaniak.euria.BuildConfig
+import com.infomaniak.euria.EURIA_MAIN_URL
+import com.infomaniak.euria.R
+
+private fun Context.loadScript(@RawRes resourceId: Int): String =
+    resources.openRawResource(resourceId).bufferedReader().use { it.readText() }
+
+fun Context.getRedirectDownloadLinksScript(): String = loadScript(R.raw.redirect_download_links)
+    .replace("__EURIA_ORIGIN__", EURIA_MAIN_URL.escapeForJavascriptString())
 
 fun Context.getInfomaniakLogin() = InfomaniakLogin(
     context = this,
