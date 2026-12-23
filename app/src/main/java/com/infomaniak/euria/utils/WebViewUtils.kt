@@ -36,6 +36,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.core.os.ConfigurationCompat
+import androidx.webkit.URLUtilCompat
+import com.infomaniak.core.common.utils.DownloadManagerUtils
 import com.infomaniak.core.network.utils.await
 import com.infomaniak.core.ui.view.utils.toDp
 import com.infomaniak.euria.EURIA_MAIN_URL
@@ -139,10 +141,7 @@ class WebViewUtils(
                     .await()
                     .use { it.header("Content-Disposition") ?: "" }
 
-                val filename = extractFilename(contentDisposition)
-                    ?: suggestedFilename?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
-                    ?: uri.lastPathSegment
-                    ?: "download"
+                val filename = resolveDownloadFilename(contentDisposition, suggestedFilename, uri.lastPathSegment)
 
                 val request = DownloadManager.Request(uri).apply {
                     addRequestHeader("Authorization", "Bearer ${AccountUtils.requestCurrentUser()?.apiToken?.accessToken}")
@@ -160,17 +159,6 @@ class WebViewUtils(
                     Toast.makeText(context, R.string.downloadStarted, Toast.LENGTH_SHORT).show()
                 }
             }
-        }
-    }
-
-    private fun extractFilename(contentDisposition: String): String? {
-        return when {
-            contentDisposition.contains("filename=") -> {
-                val start = contentDisposition.indexOf("filename=") + 9
-                val end = contentDisposition.indexOf('"', start + 1).takeIf { it > 0 } ?: contentDisposition.length
-                contentDisposition.substring(start, end).trim('"', ' ')
-            }
-            else -> null
         }
     }
 
@@ -206,5 +194,20 @@ class WebViewUtils(
     companion object {
         // This tag is named like that just to have a unique identifier but the Web page does not rely on it
         const val CSS_TAG_ID = "mobile-inset-style"
+
+        internal fun resolveDownloadFilename(
+            contentDisposition: String,
+            suggestedFilename: String?,
+            lastPathSegment: String?,
+        ): String {
+            // The user explicitly requested a download, so keep filenames from inline responses too.
+            val parameters = contentDisposition.substringAfter(';')
+            val headerFilename = URLUtilCompat.getFilenameFromContentDisposition("attachment; $parameters")
+            return sequenceOf(headerFilename, suggestedFilename, lastPathSegment)
+                .filterNotNull()
+                .map { DownloadManagerUtils.withoutProblematicCharacters(it.trim()) }
+                .firstOrNull { it.isNotBlank() && it != "." && it != ".." }
+                ?: "download"
+        }
     }
 }
