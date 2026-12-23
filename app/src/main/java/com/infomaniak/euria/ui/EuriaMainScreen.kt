@@ -153,11 +153,13 @@ fun EuriaMainScreen(
         getWebView = { webView ->
             webView.addJavascriptInterface(webViewUtils.javascriptBridge, JavascriptBridge.NAME)
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-                WebViewCompat.addDocumentStartJavaScript(
-                    webView,
-                    webView.context.getRedirectDownloadLinksScript(),
-                    setOf(EURIA_MAIN_URL),
-                )
+                scope.launch {
+                    WebViewCompat.addDocumentStartJavaScript(
+                        webView,
+                        webView.context.getRedirectDownloadLinksScript(),
+                        setOf(EURIA_MAIN_URL),
+                    )
+                }
             }
             currentWebview = webView
             webViewUtils.webView = webView
