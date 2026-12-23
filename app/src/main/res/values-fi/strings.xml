@@ -20,6 +20,7 @@
     <string name="contentDescriptionChat">Keskustele Euriassa</string>
     <string name="contentDescriptionEphemeralChat">Häviävä keskustelu</string>
     <string name="contentDescriptionMicrophone">Äänikeskustelu</string>
+    <string name="downloadStarted">Lataus aloitettu</string>
     <string name="noNetworkDescription">Tarkista Internet-yhteytesi ja yritä uudelleen jatkaaksesi keskustelua</string>
     <string name="noNetworkTitle">Ei Internet-yhteyttä</string>
     <string name="noWebViewAvailable">Sovellus tarvitsee WebView-komponentin toimiakseen. Ota se käyttöön tai päivitä se Play Storesta.</string>

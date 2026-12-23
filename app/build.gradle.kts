@@ -150,6 +150,7 @@ dependencies {
     implementation(libs.accompanist.permissions)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.splashscreen)
+    implementation(libs.androidx.webkit)
     implementation(libs.compose.ui.android)
 
     // Hilt
@@ -166,4 +167,5 @@ dependencies {
     implementation(core.material)
 
     testImplementation(core.junit)
+    testImplementation("com.squareup.okhttp3:mockwebserver3:${core.versions.okhttp.get()}")
 }

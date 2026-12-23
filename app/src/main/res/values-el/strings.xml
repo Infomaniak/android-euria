@@ -20,6 +20,7 @@
     <string name="contentDescriptionChat">Συνομιλία με το Euria</string>
     <string name="contentDescriptionEphemeralChat">Παροδική συνομιλία</string>
     <string name="contentDescriptionMicrophone">Φωνητική συνομιλία</string>
+    <string name="downloadStarted">Η λήψη ξεκίνησε</string>
     <string name="noNetworkDescription">Ελέγξτε τη σύνδεσή σας στο Internet και προσπαθήστε ξανά για να συνεχίσετε τη συνομιλία σας</string>
     <string name="noNetworkTitle">Χωρίς πρόσβαση στο Internet</string>
     <string name="noWebViewAvailable">Η εφαρμογή απαιτεί το στοιχείο WebView για να λειτουργήσει. Ενεργοποιήστε το ή ενημερώστε το από το Play Store.</string>

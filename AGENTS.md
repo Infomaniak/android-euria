@@ -124,7 +124,7 @@ Euria is a **thin Android shell** around a web application hosted at `https://eu
 `UploadManager` handles both camera captures (JPEG bitmaps) and file picker URIs:
 1. Retrieves `organizationId` via `getCurrentOrganizationId()` JS call
 2. Calls `prepareFilesForUpload(...)` JS to get the list of accepted file IDs
-3. Uploads via `POST /api/1/accounts/{organizationId}/files` (multipart) with a 1-minute timeout
+3. Uploads via `POST /api/1/accounts/{organizationId}/files` (multipart) with a 1-minute timeout, using the URL's WebView cookies. Production and preproduction use the exact cookie name `EURIA-API-XSRF-TOKEN` for `X-XSRF-TOKEN`. Fall back to `XSRF-TOKEN` only when that cookie is absent, not when it is empty or conflicting. The upload client does not follow redirects.
 4. Reports success/failure back to the web app via `fileUploadDone` / `fileUploadError` JS calls
 5. Parallel uploads are capped at **2 concurrent** uploads (via `Semaphore(2)`)
 

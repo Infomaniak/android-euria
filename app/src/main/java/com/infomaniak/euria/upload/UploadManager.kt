@@ -22,6 +22,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.webkit.CookieManager
 import android.webkit.WebView
 import com.infomaniak.core.common.cancellable
 import com.infomaniak.core.network.utils.await
@@ -52,6 +53,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.ByteArrayOutputStream
+import java.net.URLDecoder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.UUID
@@ -59,6 +61,35 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
+
+internal fun createUploadClient(apiToken: String): OkHttpClient =
+    OkHttpClientProvider.getOkHttpClientProvider(apiToken)
+        .newBuilder()
+        // Never forward the WebView session headers to a redirect target.
+        .followRedirects(false)
+        .writeTimeout(1, TimeUnit.MINUTES)
+        .readTimeout(1, TimeUnit.MINUTES)
+        .build()
+
+// Production and preproduction use the same case-sensitive cookie name.
+private const val EURIA_XSRF_COOKIE = "EURIA-API-XSRF-TOKEN"
+
+internal fun Request.Builder.addUploadSession(cookies: String?) {
+    if (cookies.isNullOrBlank()) return
+
+    val entries = cookies.split(';')
+        .map { it.trim() }
+        .filter { '=' in it }
+    val token = entries.filter { it.substringBefore('=') == EURIA_XSRF_COOKIE }
+        .ifEmpty { entries.filter { it.substringBefore('=') == "XSRF-TOKEN" } }
+        .map { it.substringAfter('=') }.distinct().singleOrNull()
+
+    if (!token.isNullOrBlank()) {
+        // Cookie values are percent-encoded, not form data: a literal '+' must stay intact.
+        header("X-XSRF-TOKEN", URLDecoder.decode(token.replace("+", "%2B"), "UTF-8"))
+    }
+    header("Cookie", cookies)
+}
 
 @Singleton
 class UploadManager @Inject constructor(
@@ -97,7 +128,7 @@ class UploadManager @Inject constructor(
         val acceptedFileIds = acceptedFilesInfo.map { it.localId }.toSet()
         val validTasks = tasks.filter { it.fileInfo.localId in acceptedFileIds }
 
-        val okHttpClient = getHttpClient(currentUser.apiToken.accessToken)
+        val okHttpClient = createUploadClient(currentUser.apiToken.accessToken)
 
         coroutineScope {
             // We want to limit parallel uploads in case big files are selected for two reasons:
@@ -239,19 +270,15 @@ class UploadManager @Inject constructor(
         return uploadFileCall.await()
     }
 
-    private fun getHttpClient(apiToken: String): OkHttpClient {
-        return OkHttpClientProvider.getOkHttpClientProvider(apiToken)
-            .newBuilder()
-            .writeTimeout(1, TimeUnit.MINUTES)
-            .readTimeout(1, TimeUnit.MINUTES)
+    private fun getUploadFileRequest(organizationId: String, form: MultipartBody): Request {
+        val url = ApiRoutes.uploadFile(organizationId)
+        val cookies = CookieManager.getInstance().getCookie(url)
+        return Request.Builder()
+            .url(url)
+            .post(form)
+            .apply { addUploadSession(cookies) }
             .build()
     }
-
-    private fun getUploadFileRequest(organizationId: String, form: MultipartBody): Request = Request
-        .Builder()
-        .url(ApiRoutes.uploadFile(organizationId))
-        .post(form)
-        .build()
 
     private suspend fun prepareFilesForUpload(webView: WebView?, filesInfo: List<FileInfo>): List<FileInfo> {
         var filteredFilesInfo = filesInfo
