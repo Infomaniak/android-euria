@@ -130,7 +130,7 @@ class WebViewUtils(
         }
     }
 
-    fun startDownloadAsync(url: String, userId: Int) {
+    fun startDownloadAsync(url: String, userId: Int, suggestedFilename: String? = null) {
         scope.launch(Dispatchers.IO) {
             runCatching {
                 val uri = url.toUri()
@@ -139,7 +139,10 @@ class WebViewUtils(
                     .await()
                     .use { it.header("Content-Disposition") ?: "" }
 
-                val filename = extractFilename(contentDisposition) ?: uri.lastPathSegment ?: "download"
+                val filename = extractFilename(contentDisposition)
+                    ?: suggestedFilename?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+                    ?: uri.lastPathSegment
+                    ?: "download"
 
                 val request = DownloadManager.Request(uri).apply {
                     addRequestHeader("Authorization", "Bearer ${AccountUtils.requestCurrentUser()?.apiToken?.accessToken}")

@@ -42,21 +42,23 @@ import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import kotlin.time.Duration.Companion.seconds
 
+private const val FILENAME_FRAGMENT = "euria-filename="
+
 class CustomWebViewClient(
     scope: CoroutineScope,
     private val onPageSuccessfullyLoaded: (WebView) -> Unit,
-    private val onDownloadRequest: (url: String) -> Unit = {},
+    private val onDownloadRequest: (url: String, suggestedFilename: String?) -> Unit = { _, _ -> },
 ) : WebViewClient() {
 
     private var hasReceivedError = false
 
     private val urlDownloadTriggers = scope.dynamicLazyMap(cacheManager = { _, _ -> awaitCancellation() }) { url: String ->
-        Channel<Unit>(capacity = Channel.RENDEZVOUS).also { triggerDlEvents ->
+        Channel<String?>(capacity = Channel.RENDEZVOUS).also { triggerDlEvents ->
             if (url.isEmpty()) return@also
 
             launch(context = Dispatchers.Main, start = CoroutineStart.UNDISPATCHED) {
-                triggerDlEvents.receiveAsFlow().collect {
-                    onDownloadRequest(url)
+                triggerDlEvents.receiveAsFlow().collect { suggestedFilename ->
+                    onDownloadRequest(url, suggestedFilename)
                     delay(1.5.seconds) // Avoid re-downloading the same file
                 }
             }
@@ -79,7 +81,7 @@ class CustomWebViewClient(
         }
 
         if (host == euriaHost && path.endsWith("/download")) {
-            triggerDownloadOnce(url)
+            triggerDownloadOnce(url.substringBefore('#'), suggestedFilename(request.url.fragment))
             return true
         }
 
@@ -114,8 +116,12 @@ class CustomWebViewClient(
         }.getOrElse { false }
     }
 
-    private fun triggerDownloadOnce(url: String) {
-        urlDownloadTriggers.useElement(url) { it.trySend(Unit) }
+    private fun suggestedFilename(fragment: String?): String? {
+        return fragment?.takeIf { it.startsWith(FILENAME_FRAGMENT) }?.removePrefix(FILENAME_FRAGMENT)
+    }
+
+    private fun triggerDownloadOnce(url: String, suggestedFilename: String?) {
+        urlDownloadTriggers.useElement(url) { it.trySend(suggestedFilename) }
     }
 
     override fun onPageFinished(view: WebView, url: String?) {
