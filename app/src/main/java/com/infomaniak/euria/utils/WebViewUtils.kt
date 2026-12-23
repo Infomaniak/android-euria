@@ -38,6 +38,8 @@ import androidx.core.net.toUri
 import androidx.core.os.ConfigurationCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.webkit.URLUtilCompat
+import com.infomaniak.core.common.utils.DownloadManagerUtils
 import com.infomaniak.core.network.utils.await
 import com.infomaniak.core.ui.view.utils.toDp
 import com.infomaniak.euria.EURIA_MAIN_URL
@@ -63,12 +65,16 @@ class WebViewUtils(
     var webView: WebView? = null
 
     fun setUserLanguageToCookie() {
-        val currentLocale = ConfigurationCompat.getLocales(context.resources.configuration).get(0)?.language ?: "en"
+        val currentLocale =
+            ConfigurationCompat.getLocales(context.resources.configuration).get(0)?.language ?: "en"
         cookieManager.setCookie(EURIA_MAIN_URL.toHttpUrl().host, "USER-LANGUAGE=${currentLocale}")
     }
 
     fun setTokenToCookie(token: String?) {
-        if (token != null) cookieManager.setCookie(EURIA_MAIN_URL.toHttpUrl().host, "USER-TOKEN=${token}")
+        if (token != null) cookieManager.setCookie(
+            EURIA_MAIN_URL.toHttpUrl().host,
+            "USER-TOKEN=${token}"
+        )
     }
 
     fun applySafeAreaInsets(
@@ -110,14 +116,16 @@ class WebViewUtils(
         // Ensure WebView doesn't consume insets automatically
         webView.fitsSystemWindows = false
 
-        fun Int.toDp(): String = (this / webView.context.resources.displayMetrics.density).toInt().toString()
+        fun Int.toDp(): String =
+            (this / webView.context.resources.displayMetrics.density).toInt().toString()
 
         fun updateViewport(insets: WindowInsetsCompat) {
             val imeInsets = insets.getInsets(WindowInsetsCompat.Type.ime())
             val keyboardHeight = imeInsets.bottom
 
             val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            val safeBottomCss = (if (keyboardHeight > 0) keyboardHeight else systemBars.bottom).toDp()
+            val safeBottomCss =
+                (if (keyboardHeight > 0) keyboardHeight else systemBars.bottom).toDp()
 
             val screenHeightCss = webView.height.toDp()
             val visibleHeightCss = (webView.height - keyboardHeight).toDp()
@@ -173,42 +181,42 @@ class WebViewUtils(
             runCatching {
                 val uri = url.toUri()
                 val httpClient = AccountUtils.getHttpClient(userId)
-                val contentDisposition = httpClient.newCall(Request.Builder().url(url).head().build())
-                    .await()
-                    .use { it.header("Content-Disposition") ?: "" }
+                val contentDisposition =
+                    httpClient.newCall(Request.Builder().url(url).head().build())
+                        .await()
+                        .use { it.header("Content-Disposition") ?: "" }
 
-                val filename = extractFilename(contentDisposition)
-                    ?: suggestedFilename?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
-                    ?: uri.lastPathSegment
-                    ?: "download"
+                val filename = resolveDownloadFilename(
+                    contentDisposition,
+                    suggestedFilename,
+                    uri.lastPathSegment
+                )
 
                 val request = DownloadManager.Request(uri).apply {
-                    addRequestHeader("Authorization", "Bearer ${AccountUtils.requestCurrentUser()?.apiToken?.accessToken}")
+                    addRequestHeader(
+                        "Authorization",
+                        "Bearer ${AccountUtils.requestCurrentUser()?.apiToken?.accessToken}"
+                    )
 
                     setTitle(filename)
                     setAllowedNetworkTypes(DownloadManager.Request.NETWORK_MOBILE or DownloadManager.Request.NETWORK_WIFI)
-                    setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, filename)
+                    setDestinationInExternalFilesDir(
+                        context,
+                        Environment.DIRECTORY_DOWNLOADS,
+                        filename
+                    )
                     // API 37 AOSP DownloadManager has a bug where the in-progress notification stays at 0% after the completion
                     // notification shows up, and is never discarded.
                     setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 }
 
-                (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
+                (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(
+                    request
+                )
                 withContext(Dispatchers.Main) {
                     Toast.makeText(context, R.string.downloadStarted, Toast.LENGTH_SHORT).show()
                 }
             }
-        }
-    }
-
-    private fun extractFilename(contentDisposition: String): String? {
-        return when {
-            contentDisposition.contains("filename=") -> {
-                val start = contentDisposition.indexOf("filename=") + 9
-                val end = contentDisposition.indexOf('"', start + 1).takeIf { it > 0 } ?: contentDisposition.length
-                contentDisposition.substring(start, end).trim('"', ' ')
-            }
-            else -> null
         }
     }
 
@@ -225,7 +233,8 @@ class WebViewUtils(
             },
             onRequestMicrophonePermission = { permissionRequest ->
                 val hasRecordAudioPermission = hasPermission(Manifest.permission.RECORD_AUDIO)
-                val hasModifyAudioPermission = hasPermission(Manifest.permission.MODIFY_AUDIO_SETTINGS)
+                val hasModifyAudioPermission =
+                    hasPermission(Manifest.permission.MODIFY_AUDIO_SETTINGS)
 
                 if (hasRecordAudioPermission && hasModifyAudioPermission) {
                     permissionRequest.grant(permissionRequest.resources)
@@ -238,11 +247,30 @@ class WebViewUtils(
     }
 
     private fun hasPermission(permission: String): Boolean {
-        return ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+        return ContextCompat.checkSelfPermission(
+            context,
+            permission
+        ) == PackageManager.PERMISSION_GRANTED
     }
 
     companion object {
         // This tag is named like that just to have a unique identifier but the Web page does not rely on it
         const val CSS_TAG_ID = "mobile-inset-style"
+
+        internal fun resolveDownloadFilename(
+            contentDisposition: String,
+            suggestedFilename: String?,
+            lastPathSegment: String?,
+        ): String {
+            // The user explicitly requested a download, so keep filenames from inline responses too.
+            val parameters = contentDisposition.substringAfter(';')
+            val headerFilename =
+                URLUtilCompat.getFilenameFromContentDisposition("attachment; $parameters")
+            return sequenceOf(headerFilename, suggestedFilename, lastPathSegment)
+                .filterNotNull()
+                .map { DownloadManagerUtils.withoutProblematicCharacters(it.trim()) }
+                .firstOrNull { it.isNotBlank() && it != "." && it != ".." }
+                ?: "download"
+        }
     }
 }
