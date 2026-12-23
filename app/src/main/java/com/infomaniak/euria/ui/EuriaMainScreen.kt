@@ -134,10 +134,10 @@ fun EuriaMainScreen(
                 mainViewModel.hasSeenWebView = true
                 keepSplashScreen(false)
             },
-            onDownloadRequest = { url ->
+            onDownloadRequest = { url, suggestedFilename ->
                 val userId = (userState as? MainViewModel.UserState.LoggedIn)?.user?.id
                 if (userId != null) {
-                    webViewUtils.startDownloadAsync(url, userId)
+                    webViewUtils.startDownloadAsync(url, userId, suggestedFilename)
                 }
             },
         ),

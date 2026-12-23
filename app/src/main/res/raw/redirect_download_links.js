@@ -14,7 +14,7 @@
         if (url.username || url.password) return;
         if (event.defaultPrevented) return;
         event.preventDefault();
-        if (!event.isTrusted || navigator.userActivation?.isActive === false) return;
+        if (!(navigator.userActivation?.isActive ?? event.isTrusted)) return;
         if (link.download) {
             url.hash = `euria-filename=${encodeURIComponent(link.download)}`;
         }
