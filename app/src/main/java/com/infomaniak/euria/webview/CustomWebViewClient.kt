@@ -45,7 +45,7 @@ import kotlin.time.Duration.Companion.seconds
 private const val FILENAME_FRAGMENT = "euria-filename="
 
 class CustomWebViewClient(
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
     private val onPageSuccessfullyLoaded: (WebView) -> Unit,
     private val onDownloadRequest: (url: String, suggestedFilename: String?) -> Unit = { _, _ -> },
 ) : WebViewClient() {
@@ -128,7 +128,7 @@ class CustomWebViewClient(
         super.onPageFinished(view, url)
         // For webviews that evaluate the script onDocumentStart, no need to check if it's already
         // injected since __euriaDownloadLinksHooked flag prevents a double hook.
-        view.evaluateJavascript(view.context.getRedirectDownloadLinksScript(), null)
+        scope.launch { view.evaluateJavascript(view.context.getRedirectDownloadLinksScript(), null) }
         if (!hasReceivedError) onPageSuccessfullyLoaded(view)
     }
 
