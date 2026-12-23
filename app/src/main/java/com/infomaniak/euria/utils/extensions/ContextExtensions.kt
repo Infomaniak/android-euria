@@ -26,12 +26,18 @@ import com.infomaniak.core.sentry.SentryLog
 import com.infomaniak.euria.BuildConfig
 import com.infomaniak.euria.EURIA_MAIN_URL
 import com.infomaniak.euria.R
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private fun Context.loadScript(@RawRes resourceId: Int): String =
     resources.openRawResource(resourceId).bufferedReader().use { it.readText() }
 
-fun Context.getRedirectDownloadLinksScript(): String = loadScript(R.raw.redirect_download_links)
-    .replace("__EURIA_ORIGIN__", EURIA_MAIN_URL.escapeForJavascriptString())
+suspend fun Context.getRedirectDownloadLinksScript(): String {
+    return withContext(context = Dispatchers.IO) {
+        loadScript(R.raw.redirect_download_links)
+            .replace("__EURIA_ORIGIN__", EURIA_MAIN_URL.escapeForJavascriptString())
+    }
+}
 
 fun Context.getInfomaniakLogin() = InfomaniakLogin(
     context = this,
