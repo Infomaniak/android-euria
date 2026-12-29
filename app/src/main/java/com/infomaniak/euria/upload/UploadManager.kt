@@ -40,11 +40,13 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
@@ -101,6 +103,7 @@ class UploadManager @Inject constructor(
     private val jsonParser = Json { ignoreUnknownKeys = true }
 
     suspend fun uploadBitmap(webView: WebView?, bitmap: Bitmap) {
+        if (requestCurrentUser() == null) return
         withValidOrganizationId(webView) { organizationId ->
             val tasks = createUploadTasks(bitmap)
             uploadAttachments(webView, tasks, organizationId)
@@ -108,6 +111,7 @@ class UploadManager @Inject constructor(
     }
 
     suspend fun uploadFiles(webView: WebView?, uris: List<Uri>) {
+        if (requestCurrentUser() == null) return
         withValidOrganizationId(webView) { organizationId ->
             val tasks = createUploadTasks(uris)
             uploadAttachments(webView, tasks, organizationId)
@@ -339,15 +343,22 @@ class UploadManager @Inject constructor(
         webView: WebView?,
         validOrganizationCallback: suspend (String) -> Unit,
     ) {
-        val organizationId = withContext(mainDispatcher) {
-            webView?.executeJSFunction("getCurrentOrganizationId()")
-        }
-        // 0 or null means we're not connected so we don't want to proceed with the files
-        // TODO Remove organizationId == "null" when the webPage handles this case properly
-        if (organizationId == null || organizationId == "null" || organizationId == "0") return
+        if (webView == null) return
+
+        val organizationId = withContext(mainDispatcher) { awaitOrganizationId(webView) } ?: return
 
         validOrganizationCallback(organizationId)
     }
+
+    private suspend fun awaitOrganizationId(webView: WebView): String? =
+        withTimeoutOrNull<String>(ORGANIZATION_RESOLUTION_TIMEOUT_MILLIS) {
+            var organizationId = webView.executeJSFunction("getCurrentOrganizationId()")
+            while (organizationId == null || organizationId == "null" || organizationId == "0") {
+                delay(ORGANIZATION_RESOLUTION_DELAY_MILLIS)
+                organizationId = webView.executeJSFunction("getCurrentOrganizationId()")
+            }
+            organizationId
+        }
 
     private suspend fun createUploadTasks(uris: List<Uri>): List<UploadTask> = withContext(ioDispatcher) {
         uris.map { uri -> UploadTask(getFileInfo(uri), UploadTask.Data.Reference(uri)) }
@@ -365,3 +376,6 @@ class UploadManager @Inject constructor(
         }
     }
 }
+
+private const val ORGANIZATION_RESOLUTION_DELAY_MILLIS = 200L
+private const val ORGANIZATION_RESOLUTION_TIMEOUT_MILLIS = 10_000L
