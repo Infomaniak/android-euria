@@ -40,6 +40,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Semaphore
@@ -101,6 +102,7 @@ class UploadManager @Inject constructor(
     private val jsonParser = Json { ignoreUnknownKeys = true }
 
     suspend fun uploadBitmap(webView: WebView?, bitmap: Bitmap) {
+        if (requestCurrentUser() == null) return
         withValidOrganizationId(webView) { organizationId ->
             val tasks = createUploadTasks(bitmap)
             uploadAttachments(webView, tasks, organizationId)
@@ -108,6 +110,7 @@ class UploadManager @Inject constructor(
     }
 
     suspend fun uploadFiles(webView: WebView?, uris: List<Uri>) {
+        if (requestCurrentUser() == null) return
         withValidOrganizationId(webView) { organizationId ->
             val tasks = createUploadTasks(uris)
             uploadAttachments(webView, tasks, organizationId)
@@ -339,14 +342,21 @@ class UploadManager @Inject constructor(
         webView: WebView?,
         validOrganizationCallback: suspend (String) -> Unit,
     ) {
-        val organizationId = withContext(mainDispatcher) {
-            webView?.executeJSFunction("getCurrentOrganizationId()")
-        }
-        // 0 or null means we're not connected so we don't want to proceed with the files
-        // TODO Remove organizationId == "null" when the webPage handles this case properly
-        if (organizationId == null || organizationId == "null" || organizationId == "0") return
+        if (webView == null) return
+
+        val organizationId = withContext(mainDispatcher) { awaitOrganizationId(webView) }
 
         validOrganizationCallback(organizationId)
+    }
+
+    private suspend fun awaitOrganizationId(webView: WebView): String {
+        while (true) {
+            val organizationId = webView.executeJSFunction("getCurrentOrganizationId()")
+            if (organizationId != null && organizationId != "null" && organizationId != "0") {
+                return organizationId
+            }
+            delay(ORGANIZATION_RESOLUTION_DELAY_MILLIS)
+        }
     }
 
     private suspend fun createUploadTasks(uris: List<Uri>): List<UploadTask> = withContext(ioDispatcher) {
@@ -365,3 +375,5 @@ class UploadManager @Inject constructor(
         }
     }
 }
+
+private const val ORGANIZATION_RESOLUTION_DELAY_MILLIS = 200L
