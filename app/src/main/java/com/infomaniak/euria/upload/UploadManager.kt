@@ -46,6 +46,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
@@ -344,20 +345,20 @@ class UploadManager @Inject constructor(
     ) {
         if (webView == null) return
 
-        val organizationId = withContext(mainDispatcher) { awaitOrganizationId(webView) }
+        val organizationId = withContext(mainDispatcher) { awaitOrganizationId(webView) } ?: return
 
         validOrganizationCallback(organizationId)
     }
 
-    private suspend fun awaitOrganizationId(webView: WebView): String {
-        while (true) {
-            val organizationId = webView.executeJSFunction("getCurrentOrganizationId()")
-            if (organizationId != null && organizationId != "null" && organizationId != "0") {
-                return organizationId
+    private suspend fun awaitOrganizationId(webView: WebView): String? =
+        withTimeoutOrNull<String>(ORGANIZATION_RESOLUTION_TIMEOUT_MILLIS) {
+            var organizationId = webView.executeJSFunction("getCurrentOrganizationId()")
+            while (organizationId == null || organizationId == "null" || organizationId == "0") {
+                delay(ORGANIZATION_RESOLUTION_DELAY_MILLIS)
+                organizationId = webView.executeJSFunction("getCurrentOrganizationId()")
             }
-            delay(ORGANIZATION_RESOLUTION_DELAY_MILLIS)
+            organizationId
         }
-    }
 
     private suspend fun createUploadTasks(uris: List<Uri>): List<UploadTask> = withContext(ioDispatcher) {
         uris.map { uri -> UploadTask(getFileInfo(uri), UploadTask.Data.Reference(uri)) }
@@ -377,3 +378,4 @@ class UploadManager @Inject constructor(
 }
 
 private const val ORGANIZATION_RESOLUTION_DELAY_MILLIS = 200L
+private const val ORGANIZATION_RESOLUTION_TIMEOUT_MILLIS = 10_000L
