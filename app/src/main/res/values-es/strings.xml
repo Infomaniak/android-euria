@@ -17,6 +17,7 @@
   -->
 <resources>
     <string name="contentDescriptionCamera">Inicia la cámara para hacer una foto</string>
+    <string name="cameraImageTooLarge">Esta imagen es demasiado grande para adjuntarla en modo invitado. Elige una imagen más pequeña.</string>
     <string name="contentDescriptionChat">Chatear con Euria</string>
     <string name="contentDescriptionEphemeralChat">Chat efímero</string>
     <string name="contentDescriptionMicrophone">Chat de voz</string>

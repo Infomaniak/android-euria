@@ -66,6 +66,7 @@ import com.infomaniak.euria.utils.AccountUtils
 import com.infomaniak.euria.utils.WebViewUtils
 import com.infomaniak.euria.webview.JavascriptBridge
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -73,6 +74,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import splitties.experimental.ExperimentalSplittiesApi
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import javax.inject.Inject
 import com.infomaniak.core.common.R as RCore
 
@@ -91,9 +95,9 @@ class MainActivity : ComponentActivity(), AppReviewManageable {
             cameraImageUri = null
             SentryLog.i(TAG, "Camera result received: success=$success, hasUri=${uri != null}")
             if (success && uri != null) {
-                lifecycleScope.launch { uploadManager.uploadCameraFile(webViewUtils.webView, uri) }
+                lifecycleScope.launch { uploadManager.uploadCameraFile(webViewUtils.webView, uri, ::showError) }
             } else if (uri != null) {
-                contentResolver.delete(uri, null, null)
+                lifecycleScope.launch(Dispatchers.IO) { contentResolver.delete(uri, null, null) }
             }
         }
 
@@ -101,8 +105,11 @@ class MainActivity : ComponentActivity(), AppReviewManageable {
         SentryLog.i(TAG, "Launching camera")
         val uri = runCatching {
             val directory = File(cacheDir, "images").apply { mkdirs() }
-            val file = File.createTempFile("camera_", ".jpeg", directory)
-            FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            val timestamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+            val file = File(directory, "$timestamp.jpeg").takeIf { !it.exists() }
+                ?: File.createTempFile("${timestamp}_", ".jpeg", directory)
+            file.createNewFile()
+            FileProvider.getUriForFile(this, BuildConfig.FILE_PROVIDER_AUTHORITY, file)
         }.getOrElse {
             SentryLog.w(TAG, "Unable to create camera output", it)
             showError(getString(RCore.string.anErrorHasOccurred))
@@ -138,7 +145,7 @@ class MainActivity : ComponentActivity(), AppReviewManageable {
                 onReady = { mainViewModel.isWebAppReady(true) },
                 onDismissApp = { finish() },
                 onCancelFileUpload = { localId -> uploadManager.cancelUpload(localId) },
-                onOpenCamera = ::launchCamera,
+                onOpenCamera = { mainViewModel.cameraLaunchEvents.trySend(Unit) },
                 onOpenReview = { mainViewModel.shouldShowInAppReview(true) },
                 onUpgradeWithLink = { url -> this@MainActivity.openUrl(url) },
             )
@@ -237,7 +244,8 @@ class MainActivity : ComponentActivity(), AppReviewManageable {
                                 token = userState?.user?.apiToken?.accessToken,
                                 keepSplashScreen = { state -> keepSplashScreen.update { state } },
                                 finishApp = { finish() },
-                                startCamera = ::launchCamera
+                                startCamera = ::launchCamera,
+                                showError = ::showError,
                             )
                         }
                     }

@@ -69,6 +69,7 @@ fun EuriaMainScreen(
     keepSplashScreen: (Boolean) -> Unit,
     finishApp: () -> Unit,
     startCamera: () -> Unit,
+    showError: (String) -> Unit,
 ) {
     webViewUtils.setTokenToCookie(token)
 
@@ -102,7 +103,7 @@ fun EuriaMainScreen(
                         // We don't want to add the files to the currently opened conversation.
                         // So we go back to the main screen.
                         currentWebview?.evaluateJavascript("goTo(\"/\")", null)
-                        if (filesUris.isNotEmpty()) uploadManager.uploadFiles(currentWebview, filesUris)
+                        if (filesUris.isNotEmpty()) uploadManager.uploadFiles(currentWebview, filesUris, showError)
                     }
                 }
                 launch {

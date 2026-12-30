@@ -50,6 +50,7 @@ android {
         versionName = "1.4.6"
 
         buildConfigField("String", "CLIENT_ID", "\"10476B29-7B98-4D42-B06B-2B7AB0F06FDE\"")
+        buildConfigField("String", "FILE_PROVIDER_AUTHORITY", "\"$applicationId.fileprovider\"")
 
         androidResources {
             localeFilters += listOf("en", "de", "es", "fr", "it")

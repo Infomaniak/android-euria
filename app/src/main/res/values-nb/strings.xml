@@ -17,6 +17,7 @@
   -->
 <resources>
     <string name="contentDescriptionCamera">Start kameraet for å ta et bilde</string>
+    <string name="cameraImageTooLarge">Bildet er for stort til å legges ved i gjestmodus. Velg et mindre bilde.</string>
     <string name="contentDescriptionChat">Chat med Euria</string>
     <string name="contentDescriptionEphemeralChat">Midlertidig prat</string>
     <string name="contentDescriptionMicrophone">Stemmechat</string>
