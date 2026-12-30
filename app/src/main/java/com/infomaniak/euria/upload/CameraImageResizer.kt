@@ -39,7 +39,7 @@ internal fun resizeCameraImage(contentResolver: ContentResolver, uri: Uri) {
     }
     val width = bounds.outWidth
     val height = bounds.outHeight
-    if (width <= 0 || height <= 0) throw IllegalArgumentException("Invalid camera image bounds")
+    require(!(width <= 0 || height <= 0)) { "Invalid camera image bounds" }
     if (max(width, height) <= MAX_CAMERA_DIMENSION) return
 
     val orientation = contentResolver.openInputStream(uri)?.use { input ->
