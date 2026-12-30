@@ -353,6 +353,11 @@ class UploadManager @Inject constructor(
         val organizationId = withContext(mainDispatcher) {
             webView?.executeJSFunction("getCurrentOrganizationId()")
         }
+        SentryLog.i(
+            TAG,
+            "Organization check: webView=${webView != null}, callbackNull=${organizationId == null}, " +
+                "jsNull=${organizationId == "null"}, zero=${organizationId == "0"}",
+        )
         // 0 or null means we're not connected so we don't want to proceed with the files
         // TODO Remove organizationId == "null" when the webPage handles this case properly
         if (organizationId == null || organizationId == "null" || organizationId == "0") {
