@@ -103,22 +103,27 @@ class UploadManager @Inject constructor(
     private val uploadJobs = mutableMapOf<String, Job>()
     private val jsonParser = Json { ignoreUnknownKeys = true }
 
+    suspend fun prepareCameraFile(uri: Uri, onError: (String) -> Unit): Boolean = withContext(ioDispatcher) {
+        try {
+            resizeCameraImage(context.contentResolver, uri)
+            true
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (exception: Exception) {
+            SentryLog.w(TAG, "Camera resize failed: ${exception::class.simpleName}")
+            showHandoffError(onError, context.getString(RCore.string.anErrorHasOccurred))
+            false
+        } catch (error: OutOfMemoryError) {
+            SentryLog.w(TAG, "Camera resize failed: OutOfMemoryError")
+            showHandoffError(onError, context.getString(RCore.string.anErrorHasOccurred))
+            false
+        }
+    }
+
     suspend fun uploadCameraFile(webView: WebView?, uri: Uri, onError: (String) -> Unit) = withContext(ioDispatcher) {
         try {
             val originalFileSize = getFileInfo(uri).fileSize
-            try {
-                resizeCameraImage(context.contentResolver, uri)
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (exception: Exception) {
-                SentryLog.w(TAG, "Camera resize failed: ${exception::class.simpleName}")
-                showHandoffError(onError, context.getString(RCore.string.anErrorHasOccurred))
-                return@withContext
-            } catch (error: OutOfMemoryError) {
-                SentryLog.w(TAG, "Camera resize failed: OutOfMemoryError")
-                showHandoffError(onError, context.getString(RCore.string.anErrorHasOccurred))
-                return@withContext
-            }
+            if (!prepareCameraFile(uri, onError)) return@withContext
             val fileInfo = getFileInfo(uri)
             SentryLog.i(TAG, "Camera upload started: ${fileInfo.fileSize} bytes (original=$originalFileSize)")
             uploadFiles(
@@ -127,11 +132,16 @@ class UploadManager @Inject constructor(
                 onError = onError,
                 defaultMimeType = "image/jpeg",
                 defaultFileName = fileInfo.fileName ?: "camera.jpeg",
+                allowWebHandoff = false,
             )
         } finally {
             val deleted = context.contentResolver.delete(uri, null, null)
             SentryLog.i(TAG, "Camera temporary file cleanup: ${deleted > 0}")
         }
+    }
+
+    suspend fun isGuestMode(webView: WebView?): Boolean = withContext(ioDispatcher) {
+        getValidOrganizationId(webView) == null || requestCurrentUser() == null
     }
 
     suspend fun uploadFiles(
@@ -140,12 +150,17 @@ class UploadManager @Inject constructor(
         onError: (String) -> Unit = {},
         defaultMimeType: String? = null,
         defaultFileName: String = "file",
+        allowWebHandoff: Boolean = true,
     ) = withContext(ioDispatcher) {
         val organizationId = getValidOrganizationId(webView)
         val currentUser = requestCurrentUser()
         if (organizationId == null || currentUser == null) {
-            uris.forEach { uri ->
-                handOffFileToWebView(webView, uri, onError, defaultMimeType, defaultFileName)
+            if (allowWebHandoff) {
+                uris.forEach { uri ->
+                    handOffFileToWebView(webView, uri, onError, defaultMimeType, defaultFileName)
+                }
+            } else {
+                showHandoffError(onError, context.getString(RCore.string.anErrorHasOccurred))
             }
             return@withContext
         }

@@ -131,10 +131,12 @@ Euria is a **thin Android shell** around a web application hosted at `https://eu
 Camera capture uses `TakePicture` with an `EuriaFileProvider` URI instead of the `TakePicturePreview` thumbnail.
 Images are re-encoded to strip EXIF/GPS metadata and resized to a maximum of 2500 px on their longest side,
 preserving ratio and orientation, before either upload path. If resizing fails, the original is not uploaded.
-When no native user or organization is available (Euria Free/guest), camera and shared files are passed to the
-WebView's local/ephemeral flow, with a 2 MB handoff limit and user-visible errors. The current handoff uses the
-WebView file input; a named local-file contract would remove that DOM dependency. Temporary camera files are deleted
-after use.
+When no native user or organization is available (Euria Free/guest), guest camera capture opens the existing Web
+file chooser and returns the `FileProvider` URI through `onShowFileChooser`, like a file selected on the phone.
+Guest share intents currently use a bounded Base64 handoff (2 MB) with user-visible errors. Camera files are
+re-encoded before either path; temporary files are deleted after native upload, while callback-delivered files are
+removed by lifecycle-independent stale-file cleanup. A named local-file contract would remove the remaining DOM
+dependency for shared files.
 
 ### Theming
 
