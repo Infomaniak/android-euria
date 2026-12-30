@@ -133,10 +133,10 @@ Images are re-encoded to strip EXIF/GPS metadata and resized to a maximum of 250
 preserving ratio and orientation, before either upload path. If resizing fails, the original is not uploaded.
 When no native user or organization is available (Euria Free/guest), guest camera capture opens the existing Web
 file chooser and returns the `FileProvider` URI through `onShowFileChooser`, like a file selected on the phone.
-Guest share intents currently use a bounded Base64 handoff (2 MB) with user-visible errors. Camera files are
-re-encoded before either path; temporary files are deleted after native upload, while callback-delivered files are
-removed by lifecycle-independent stale-file cleanup. A named local-file contract would remove the remaining DOM
-dependency for shared files.
+Guest share intents use the same callback and deliver their `content://` URIs as a list, without native file reads,
+Base64 encoding, or a handoff size cap. Camera files are re-encoded before either path; temporary
+files are deleted after native upload, while callback-delivered camera files are removed by lifecycle-independent
+stale-file cleanup. Both guest paths still rely on the Web page exposing a file input.
 
 ### Theming
 

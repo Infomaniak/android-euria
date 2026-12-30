@@ -102,7 +102,11 @@ fun EuriaMainScreen(
                         // So we go back to the main screen.
                         currentWebview?.evaluateJavascript("goTo(\"/\")", null)
                         if (files.uris.isNotEmpty()) {
-                            uploadManager.uploadFiles(currentWebview, files.uris, showError, files.mimeType)
+                            if (uploadManager.isGuestMode(currentWebview)) {
+                                webViewUtils.handOffFilesToWebView(files.uris, showError)
+                            } else {
+                                uploadManager.uploadFiles(currentWebview, files.uris, showError)
+                            }
                         }
                     }
                 }
@@ -144,9 +148,7 @@ fun EuriaMainScreen(
         ),
         webChromeClient = webViewUtils.getCustomWebChromeClient(
             filePathCallback = { webViewUtils.filePathCallback = it },
-            launchMediaChooser = {
-                if (!webViewUtils.cameraCapturePending) mainViewModel.launchMediaChooser = it
-            },
+            launchMediaChooser = { mainViewModel.launchMediaChooser = it },
             microphonePermissionRequest = { mainViewModel.microphonePermissionRequest = it }
         ),
         getWebView = { webView ->

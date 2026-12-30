@@ -17,7 +17,6 @@
   -->
 <resources>
     <string name="contentDescriptionCamera">Lancer la caméra pour prendre une photo</string>
-    <string name="guestFileTooLarge">Ce fichier dépasse la limite de 2 Mo en mode invité. Veuillez choisir un fichier plus petit.</string>
     <string name="contentDescriptionChat">Discuter avec Euria</string>
     <string name="contentDescriptionEphemeralChat">Chat éphémère</string>
     <string name="contentDescriptionMicrophone">Chat vocal</string>

@@ -174,8 +174,8 @@ class MainViewModel @Inject constructor(
         skipOnboarding = state
     }
 
-    fun setFilesToShare(files: List<Uri>, mimeType: String?) {
-        filesToShare.trySend(FilesToShare(files, mimeType))
+    fun setFilesToShare(files: List<Uri>) {
+        filesToShare.trySend(FilesToShare(files))
     }
 
     fun initCurrentUser() {
@@ -192,7 +192,7 @@ class MainViewModel @Inject constructor(
         _shouldShowInAppReview.tryEmit(state)
     }
 
-    data class FilesToShare(val uris: List<Uri>, val mimeType: String?)
+    data class FilesToShare(val uris: List<Uri>)
     data class PendingCameraResult(val uri: Uri, val success: Boolean)
 
     sealed interface UserState {

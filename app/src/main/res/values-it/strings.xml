@@ -17,7 +17,6 @@
   -->
 <resources>
     <string name="contentDescriptionCamera">Avviare la fotocamera per scattare una foto</string>
-    <string name="guestFileTooLarge">Questo file supera il limite di 2 MB in modalità ospite. Scegli un file più piccolo.</string>
     <string name="contentDescriptionChat">Chatta con Euria</string>
     <string name="contentDescriptionEphemeralChat">Chat effimera</string>
     <string name="contentDescriptionMicrophone">Chat vocale</string>

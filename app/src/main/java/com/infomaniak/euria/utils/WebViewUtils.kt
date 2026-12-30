@@ -53,6 +53,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
+import com.infomaniak.core.common.R as RCore
 
 class WebViewUtils(
     private val context: Context,
@@ -64,7 +65,28 @@ class WebViewUtils(
 
     var webView: WebView? = null
     var filePathCallback: ValueCallback<Array<out Uri>>? = null
-    var cameraCapturePending = false
+    // Non-null while native file picking is suppressed for a WebView handoff.
+    var pendingFileUris: List<Uri>? = null
+
+    fun handOffFilesToWebView(uris: List<Uri>, onError: (String) -> Unit) {
+        val webView = webView
+        if (webView == null) {
+            onError(context.getString(RCore.string.anErrorHasOccurred))
+            return
+        }
+        pendingFileUris = uris
+        filePathCallback = null
+        webView.evaluateJavascript("document.querySelector('input[type=\"file\"]')?.click()") {
+            val callback = filePathCallback
+            pendingFileUris = null
+            filePathCallback = null
+            if (callback == null) {
+                onError(context.getString(RCore.string.anErrorHasOccurred))
+            } else {
+                callback.onReceiveValue(uris.toTypedArray())
+            }
+        }
+    }
 
     fun setUserLanguageToCookie() {
         val currentLocale =
@@ -230,7 +252,7 @@ class WebViewUtils(
         return CustomWebChromeClient(
             onShowFileChooser = { filePathCallback, _ ->
                 filePathCallback(filePathCallback)
-                launchMediaChooser(true)
+                if (pendingFileUris == null) launchMediaChooser(true)
                 true
             },
             onRequestMicrophonePermission = { permissionRequest ->
