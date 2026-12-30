@@ -128,6 +128,9 @@ Euria is a **thin Android shell** around a web application hosted at `https://eu
 4. Reports success/failure back to the web app via `fileUploadDone` / `fileUploadError` JS calls
 5. Parallel uploads are capped at **2 concurrent** uploads (via `Semaphore(2)`)
 
+When no native user is available (Euria Free/guest), camera bitmaps are instead passed to the WebView file input,
+allowing the web app's local/ephemeral flow to handle them.
+
 ### Theming
 
 - `EuriaTheme` wraps Material 3, supports light/dark/medium-contrast/high-contrast color schemes

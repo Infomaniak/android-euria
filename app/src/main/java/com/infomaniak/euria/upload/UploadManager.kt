@@ -22,6 +22,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.util.Base64
 import android.webkit.CookieManager
 import android.webkit.WebView
 import com.infomaniak.core.common.cancellable
@@ -103,10 +104,48 @@ class UploadManager @Inject constructor(
 
     suspend fun uploadBitmap(webView: WebView?, bitmap: Bitmap) {
         SentryLog.i(TAG, "Camera upload started: ${bitmap.width}x${bitmap.height}, ${bitmap.byteCount} bytes")
+        if (requestCurrentUser() == null) {
+            handOffBitmapToWebView(webView, bitmap)
+            return
+        }
         withValidOrganizationId(webView) { organizationId ->
             val tasks = createUploadTasks(bitmap)
             uploadAttachments(webView, tasks, organizationId)
         }
+    }
+
+    private suspend fun handOffBitmapToWebView(webView: WebView?, bitmap: Bitmap) {
+        if (webView == null) {
+            SentryLog.w(TAG, "Camera handoff aborted: no WebView")
+            return
+        }
+        val fileName = getFileInfo(bitmap).fileName ?: "camera.jpeg"
+        val encodedBitmap = withContext(ioDispatcher) {
+            ByteArrayOutputStream().use { stream ->
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 100, stream)
+                Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
+            }
+        }
+        val script = """
+            (() => {
+              try {
+                const input = document.querySelector('input[type="file"]');
+                if (!input) return false;
+                const binary = atob(${jsonParser.encodeToString(encodedBitmap)});
+                const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
+                const file = new File([bytes], ${jsonParser.encodeToString(fileName)}, {type: "image/jpeg"});
+                const transfer = new DataTransfer();
+                transfer.items.add(file);
+                input.files = transfer.files;
+                input.dispatchEvent(new Event("change", {bubbles: true}));
+                return true;
+              } catch (_) {
+                return false;
+              }
+            })()
+        """.trimIndent()
+        val handedOff = withContext(mainDispatcher) { webView.executeJSFunction(script) }
+        SentryLog.i(TAG, "Camera WebView handoff result: $handedOff")
     }
 
     suspend fun uploadFiles(webView: WebView?, uris: List<Uri>) {
