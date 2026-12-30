@@ -93,10 +93,7 @@ class MainViewModel @Inject constructor(
     val shouldShowInAppReview: StateFlow<Boolean> = _shouldShowInAppReview.asStateFlow()
 
     var skipOnboarding by mutableStateOf(localSettings.skipOnboarding)
-    val isGuestMode: Boolean
-        get() = skipOnboarding || userState.value is UserState.NotLoggedIn
     var launchMediaChooser by mutableStateOf(false)
-    var pendingCameraResult: PendingCameraResult? by mutableStateOf(null)
     var hasSeenWebView by mutableStateOf(false)
     var microphonePermissionRequest by mutableStateOf<PermissionRequest?>(null)
 
@@ -193,7 +190,6 @@ class MainViewModel @Inject constructor(
     }
 
     data class FilesToShare(val uris: List<Uri>)
-    data class PendingCameraResult(val uri: Uri, val success: Boolean)
 
     sealed interface UserState {
         object Loading : UserState

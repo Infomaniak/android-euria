@@ -102,10 +102,8 @@ fun EuriaMainScreen(
                         // So we go back to the main screen.
                         currentWebview?.evaluateJavascript("goTo(\"/\")", null)
                         if (files.uris.isNotEmpty()) {
-                            if (uploadManager.isGuestMode(currentWebview)) {
-                                webViewUtils.handOffFilesToWebView(files.uris, showError)
-                            } else {
-                                uploadManager.uploadFiles(currentWebview, files.uris, showError)
+                            uploadManager.uploadFiles(currentWebview, files.uris, showError) { uris ->
+                                webViewUtils.handOffFilesToWebView(uris, showError)
                             }
                         }
                     }

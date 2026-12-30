@@ -121,7 +121,7 @@ Euria is a **thin Android shell** around a web application hosted at `https://eu
 
 ### File Upload
 
-`UploadManager` handles both camera captures (JPEG files via `FileProvider`) and file picker URIs:
+`UploadManager` prepares camera captures. For logged-in file shares, its native upload flow:
 1. Retrieves `organizationId` via `getCurrentOrganizationId()` JS call
 2. Calls `prepareFilesForUpload(...)` JS to get the list of accepted file IDs
 3. Uploads via `POST /api/1/accounts/{organizationId}/files` (multipart) with a 1-minute timeout, using the URL's WebView cookies. Production and preproduction use the exact cookie name `EURIA-API-XSRF-TOKEN` for `X-XSRF-TOKEN`. Fall back to `XSRF-TOKEN` only when that cookie is absent, not when it is empty or conflicting. The upload client does not follow redirects.
@@ -130,13 +130,13 @@ Euria is a **thin Android shell** around a web application hosted at `https://eu
 
 Camera capture uses `TakePicture` with an `EuriaFileProvider` URI instead of the `TakePicturePreview` thumbnail.
 Images are re-encoded to strip EXIF/GPS metadata and resized to a maximum of 2500 px on their longest side,
-preserving ratio and orientation, before either upload path. If resizing fails, the original is not uploaded.
-When no native user or organization is available (Euria Free/guest), guest camera capture opens the existing Web
-file chooser and returns the `FileProvider` URI through `onShowFileChooser`, like a file selected on the phone.
-Guest share intents use the same callback and deliver their `content://` URIs as a list, without native file reads,
-Base64 encoding, or a handoff size cap. Camera files are re-encoded before either path; temporary
-files are deleted after native upload, while callback-delivered camera files are removed by lifecycle-independent
-stale-file cleanup. Both guest paths still rely on the Web page exposing a file input.
+preserving ratio and orientation. If resizing fails, the original is not delivered. For both logged-in and guest
+users, the prepared URI is then delivered through the existing Web file input's `onShowFileChooser`/`ValueCallback`;
+camera photos do not use the native multipart upload path. Guest share intents use the same URI callback when no
+native user or organization is available, delivering their `content://` URIs as a list without native file reads,
+Base64 encoding, or a handoff size cap. Logged-in shares retain the native upload flow above. Callback-delivered
+camera files are removed by lifecycle-independent stale-file cleanup; failed or canceled captures are deleted
+immediately. These Web handoffs rely on the Web page exposing a file input.
 
 ### Theming
 

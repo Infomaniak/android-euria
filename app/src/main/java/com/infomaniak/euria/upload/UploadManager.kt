@@ -117,32 +117,16 @@ class UploadManager @Inject constructor(
         }
     }
 
-    suspend fun uploadCameraFile(webView: WebView?, uri: Uri, onError: (String) -> Unit) = withContext(ioDispatcher) {
-        try {
-            val originalFileSize = getFileInfo(uri).fileSize
-            if (!prepareCameraFile(uri, onError)) return@withContext
-            val fileInfo = getFileInfo(uri)
-            SentryLog.i(TAG, "Camera upload started: ${fileInfo.fileSize} bytes (original=$originalFileSize)")
-            uploadFiles(webView, listOf(uri), onError)
-        } finally {
-            val deleted = context.contentResolver.delete(uri, null, null)
-            SentryLog.i(TAG, "Camera temporary file cleanup: ${deleted > 0}")
-        }
-    }
-
-    suspend fun isGuestMode(webView: WebView?): Boolean = withContext(ioDispatcher) {
-        getValidOrganizationId(webView) == null || requestCurrentUser() == null
-    }
-
     suspend fun uploadFiles(
         webView: WebView?,
         uris: List<Uri>,
         onError: (String) -> Unit = {},
+        onGuestHandoff: (List<Uri>) -> Unit,
     ) = withContext(ioDispatcher) {
         val organizationId = getValidOrganizationId(webView)
         val currentUser = requestCurrentUser()
         if (organizationId == null || currentUser == null) {
-            showHandoffError(onError, context.getString(RCore.string.anErrorHasOccurred))
+            withContext(mainDispatcher) { onGuestHandoff(uris) }
             return@withContext
         }
         val tasks = createUploadTasks(uris)
