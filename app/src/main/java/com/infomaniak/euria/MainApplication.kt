@@ -26,6 +26,7 @@ import com.infomaniak.core.network.NetworkConfiguration
 import com.infomaniak.core.sentry.SentryConfig.configureSentry
 import com.infomaniak.euria.services.DeviceInfoUpdateWorker
 import com.infomaniak.euria.utils.AccountUtils
+import com.infomaniak.euria.upload.cleanupStaleCameraFiles
 import com.infomaniak.euria.utils.NotificationUtils
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineName
@@ -67,6 +68,9 @@ open class MainApplication : Application() {
 
         applicationScope.launch {
             DeviceInfoUpdateManager.scheduleWorkerOnDeviceInfoUpdate<DeviceInfoUpdateWorker>()
+        }
+        applicationScope.launch(Dispatchers.IO) {
+            cleanupStaleCameraFiles(this@MainApplication)
         }
     }
 

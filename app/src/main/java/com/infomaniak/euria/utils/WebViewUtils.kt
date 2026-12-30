@@ -63,6 +63,8 @@ class WebViewUtils(
     private val cookieManager by lazy { CookieManager.getInstance() }
 
     var webView: WebView? = null
+    var filePathCallback: ValueCallback<Array<out Uri>>? = null
+    var cameraCapturePending = false
 
     fun setUserLanguageToCookie() {
         val currentLocale =

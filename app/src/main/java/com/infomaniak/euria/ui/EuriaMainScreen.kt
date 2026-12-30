@@ -20,7 +20,6 @@ package com.infomaniak.euria.ui
 
 import android.Manifest
 import android.net.Uri
-import android.webkit.ValueCallback
 import android.webkit.WebView
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -69,11 +68,11 @@ fun EuriaMainScreen(
     keepSplashScreen: (Boolean) -> Unit,
     finishApp: () -> Unit,
     startCamera: () -> Unit,
+    showError: (String) -> Unit,
 ) {
     webViewUtils.setTokenToCookie(token)
 
     var currentWebview: WebView? by remember { mutableStateOf(null) }
-    var filePathCallback: ValueCallback<Array<out Uri>>? by remember { mutableStateOf(null) }
     val insets = WindowInsets.safeDrawing
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
@@ -84,7 +83,7 @@ fun EuriaMainScreen(
     currentWebview?.let { webViewUtils.applySafeAreaInsets(it, insets, density, layoutDirection) }
 
     AskMicrophonePermission(mainViewModel)
-    ShowFileChooser(mainViewModel, filePathCallback)
+    ShowFileChooser(mainViewModel, webViewUtils)
 
     HandleBackHandler(
         hasSeenWebView = { mainViewModel.hasSeenWebView },
@@ -98,11 +97,13 @@ fun EuriaMainScreen(
                 currentWebview?.evaluateJavascript("enableAppFeatures([${EnabledFeature.getAll()}])", null)
 
                 launch {
-                    mainViewModel.filesToShare.receiveAsFlow().collectLatest { filesUris ->
+                    mainViewModel.filesToShare.receiveAsFlow().collectLatest { files ->
                         // We don't want to add the files to the currently opened conversation.
                         // So we go back to the main screen.
                         currentWebview?.evaluateJavascript("goTo(\"/\")", null)
-                        if (filesUris.isNotEmpty()) uploadManager.uploadFiles(currentWebview, filesUris)
+                        if (files.uris.isNotEmpty()) {
+                            uploadManager.uploadFiles(currentWebview, files.uris, showError, files.mimeType)
+                        }
                     }
                 }
                 launch {
@@ -142,8 +143,10 @@ fun EuriaMainScreen(
             },
         ),
         webChromeClient = webViewUtils.getCustomWebChromeClient(
-            filePathCallback = { filePathCallback = it },
-            launchMediaChooser = { mainViewModel.launchMediaChooser = it },
+            filePathCallback = { webViewUtils.filePathCallback = it },
+            launchMediaChooser = {
+                if (!webViewUtils.cameraCapturePending) mainViewModel.launchMediaChooser = it
+            },
             microphonePermissionRequest = { mainViewModel.microphonePermissionRequest = it }
         ),
         getWebView = { webView ->
@@ -210,12 +213,13 @@ private fun HandleBackHandler(
 @Composable
 private fun ShowFileChooser(
     mainViewModel: MainViewModel,
-    filePathCallback: ValueCallback<Array<out Uri>>?,
+    webViewUtils: WebViewUtils,
 ) {
     val launcher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments(),
         onResult = { uris: List<Uri> ->
-            filePathCallback?.onReceiveValue(uris.toTypedArray())
+            webViewUtils.filePathCallback?.onReceiveValue(uris.toTypedArray())
+            webViewUtils.filePathCallback = null
             mainViewModel.launchMediaChooser = false
         }
     )

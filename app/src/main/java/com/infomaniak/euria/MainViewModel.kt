@@ -87,13 +87,14 @@ class MainViewModel @Inject constructor(
             UserState.LoggedIn(it)
         }
     }.stateIn(viewModelScope, SharingStarted.Lazily, UserState.Loading)
-    val filesToShare: Channel<List<Uri>> = Channel(Channel.CONFLATED)
+    val filesToShare: Channel<FilesToShare> = Channel(Channel.CONFLATED)
 
     private val _shouldShowInAppReview: MutableStateFlow<Boolean> = MutableStateFlow(false)
     val shouldShowInAppReview: StateFlow<Boolean> = _shouldShowInAppReview.asStateFlow()
 
     var skipOnboarding by mutableStateOf(localSettings.skipOnboarding)
     var launchMediaChooser by mutableStateOf(false)
+    var pendingCameraResult: PendingCameraResult? by mutableStateOf(null)
     var hasSeenWebView by mutableStateOf(false)
     var microphonePermissionRequest by mutableStateOf<PermissionRequest?>(null)
 
@@ -171,8 +172,8 @@ class MainViewModel @Inject constructor(
         skipOnboarding = state
     }
 
-    fun setFilesToShare(files: List<Uri>) {
-        filesToShare.trySend(files)
+    fun setFilesToShare(files: List<Uri>, mimeType: String?) {
+        filesToShare.trySend(FilesToShare(files, mimeType))
     }
 
     fun initCurrentUser() {
@@ -188,6 +189,9 @@ class MainViewModel @Inject constructor(
     fun shouldShowInAppReview(state: Boolean) {
         _shouldShowInAppReview.tryEmit(state)
     }
+
+    data class FilesToShare(val uris: List<Uri>, val mimeType: String?)
+    data class PendingCameraResult(val uri: Uri, val success: Boolean)
 
     sealed interface UserState {
         object Loading : UserState

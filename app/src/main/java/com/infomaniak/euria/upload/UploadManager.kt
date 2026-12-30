@@ -19,14 +19,17 @@
 package com.infomaniak.euria.upload
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.util.Base64
 import android.webkit.CookieManager
 import android.webkit.WebView
+import com.infomaniak.core.auth.models.user.User
 import com.infomaniak.core.common.cancellable
 import com.infomaniak.core.network.utils.await
 import com.infomaniak.core.network.utils.bodyAsStringOrNull
+import com.infomaniak.core.sentry.SentryLog
+import com.infomaniak.euria.R
 import com.infomaniak.euria.data.api.ApiRoutes
 import com.infomaniak.euria.data.models.js.FileInfo
 import com.infomaniak.euria.data.models.js.FileUploadErrorJsResponse
@@ -37,12 +40,16 @@ import com.infomaniak.euria.di.MainDispatcher
 import com.infomaniak.euria.utils.AccountUtils.requestCurrentUser
 import com.infomaniak.euria.utils.OkHttpClientProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -54,13 +61,12 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.ByteArrayOutputStream
 import java.net.URLDecoder
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
+import com.infomaniak.core.common.R as RCore
 
 internal fun createUploadClient(apiToken: String): OkHttpClient =
     OkHttpClientProvider.getOkHttpClientProvider(apiToken)
@@ -98,28 +104,149 @@ class UploadManager @Inject constructor(
     @MainDispatcher private val mainDispatcher: CoroutineDispatcher,
 ) {
     private val uploadJobs = mutableMapOf<String, Job>()
+    private val cameraResizeMutex = Mutex()
     private val jsonParser = Json { ignoreUnknownKeys = true }
 
-    suspend fun uploadBitmap(webView: WebView?, bitmap: Bitmap) {
-        withValidOrganizationId(webView) { organizationId ->
-            val tasks = createUploadTasks(bitmap)
-            uploadAttachments(webView, tasks, organizationId)
+    suspend fun prepareCameraFile(uri: Uri, onError: (String) -> Unit): Boolean = withContext(ioDispatcher) {
+        try {
+            cameraResizeMutex.withLock {
+                resizeCameraImage(context.contentResolver, uri)
+            }
+            true
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (exception: Exception) {
+            SentryLog.w(TAG, "Camera resize failed: ${exception::class.simpleName}")
+            showHandoffError(onError, context.getString(RCore.string.anErrorHasOccurred))
+            false
+        } catch (error: OutOfMemoryError) {
+            SentryLog.w(TAG, "Camera resize failed: OutOfMemoryError")
+            showHandoffError(onError, context.getString(RCore.string.anErrorHasOccurred))
+            false
         }
     }
 
-    suspend fun uploadFiles(webView: WebView?, uris: List<Uri>) {
-        withValidOrganizationId(webView) { organizationId ->
-            val tasks = createUploadTasks(uris)
-            uploadAttachments(webView, tasks, organizationId)
+    suspend fun deleteCameraFile(uri: Uri) = withContext(ioDispatcher) {
+        cameraResizeMutex.withLock {
+            context.contentResolver.delete(uri, null, null)
         }
+    }
+
+    suspend fun uploadFiles(
+        webView: WebView?,
+        uris: List<Uri>,
+        onError: (String) -> Unit = {},
+        defaultMimeType: String? = null,
+        defaultFileName: String = "file",
+    ) = withContext(ioDispatcher) {
+        val currentUser = requestCurrentUser()
+        val organizationId = currentUser?.let { getValidOrganizationId(webView) }
+        if (organizationId == null || currentUser == null) {
+            uris.forEach { uri ->
+                handOffFileToWebView(webView, uri, onError, defaultMimeType, defaultFileName)
+            }
+            return@withContext
+        }
+        val tasks = createUploadTasks(uris)
+        uploadAttachments(webView, tasks, organizationId, currentUser)
+    }
+
+    private suspend fun handOffFileToWebView(
+        webView: WebView?,
+        uri: Uri,
+        onError: (String) -> Unit,
+        defaultMimeType: String?,
+        defaultFileName: String,
+    ) {
+        if (webView == null) {
+            SentryLog.w(TAG, "WebView handoff aborted: no WebView")
+            showHandoffError(onError, context.getString(RCore.string.anErrorHasOccurred))
+            return
+        }
+        val fileInfo = try {
+            getFileInfo(uri)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (exception: Exception) {
+            SentryLog.w(TAG, "WebView handoff aborted: unable to read metadata", exception)
+            showHandoffError(onError, context.getString(RCore.string.anErrorHasOccurred))
+            return
+        }
+        if (fileInfo.fileSize?.let { it > MAX_WEB_HANDOFF_BYTES } == true) {
+            SentryLog.w(TAG, "WebView handoff aborted: file exceeds handoff limit")
+            showHandoffError(onError, context.getString(R.string.guestFileTooLarge))
+            return
+        }
+        val encodedFile = try {
+            readCappedBytes(uri)
+        } catch (exception: HandoffTooLargeException) {
+            SentryLog.w(TAG, "WebView handoff aborted: file exceeds handoff limit")
+            showHandoffError(onError, context.getString(R.string.guestFileTooLarge))
+            return
+        } catch (exception: Exception) {
+            SentryLog.w(TAG, "WebView handoff aborted: unable to read image", exception)
+            showHandoffError(onError, context.getString(RCore.string.anErrorHasOccurred))
+            return
+        }
+        if (encodedFile == null) {
+            SentryLog.w(TAG, "WebView handoff aborted: unable to open image")
+            showHandoffError(onError, context.getString(RCore.string.anErrorHasOccurred))
+            return
+        }
+        val script = """
+            (() => {
+              try {
+                const binary = atob(${jsonParser.encodeToString(encodedFile)});
+                const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
+                const file = new File(
+                  [bytes],
+                  ${jsonParser.encodeToString(fileInfo.fileName ?: fallbackFileName(uri, defaultFileName))},
+                  {type: ${jsonParser.encodeToString(fileInfo.type ?: defaultMimeType ?: "application/octet-stream")}}
+                );
+                // shortcut: DOM file-input fallback is fragile; replace with a named WebView contract when available.
+                const input = document.querySelector('input[type="file"]');
+                if (!input) return false;
+                const transfer = new DataTransfer();
+                transfer.items.add(file);
+                input.files = transfer.files;
+                input.dispatchEvent(new Event("change", {bubbles: true}));
+                return true;
+              } catch (_) {
+                return false;
+              }
+            })()
+        """.trimIndent()
+        val handedOff = withContext(mainDispatcher) { webView.executeJSFunction(script) == "true" }
+        if (!handedOff) showHandoffError(onError, context.getString(RCore.string.anErrorHasOccurred))
+    }
+
+    private fun fallbackFileName(uri: Uri, default: String): String =
+        uri.lastPathSegment?.takeIf { segment -> segment.any { character -> !character.isDigit() } } ?: default
+
+    private fun readCappedBytes(uri: Uri): String? = context.contentResolver.openInputStream(uri)?.use { input ->
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        var total = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            total += read
+            if (total > MAX_WEB_HANDOFF_BYTES) throw HandoffTooLargeException()
+            output.write(buffer, 0, read)
+        }
+        Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+    }
+
+    private suspend fun showHandoffError(onError: (String) -> Unit, message: String) {
+        withContext(mainDispatcher) { onError(message) }
     }
 
     private suspend fun uploadAttachments(
         webView: WebView?,
         tasks: List<UploadTask>,
-        organizationId: String
+        organizationId: String,
+        currentUser: User,
     ) {
-        val currentUser = requestCurrentUser() ?: return
 
         val allFilesInfo = tasks.map { it.fileInfo }
         val acceptedFilesInfo = prepareFilesForUpload(webView, allFilesInfo)
@@ -155,12 +282,6 @@ class UploadManager @Inject constructor(
     }
 
     private fun getByteArrayFrom(task: UploadTask): ByteArray? = when (task.data) {
-        is UploadTask.Data.Image -> {
-            ByteArrayOutputStream().use { stream ->
-                task.data.bitmap.compress(Bitmap.CompressFormat.JPEG, 100, stream)
-                stream.toByteArray()
-            }
-        }
         is UploadTask.Data.Reference -> {
             context.contentResolver.openInputStream(task.data.uri)?.use { inputStream ->
                 inputStream.readBytes()
@@ -195,6 +316,7 @@ class UploadManager @Inject constructor(
                 webView = webView,
             )
         }.cancellable().onFailure {
+            SentryLog.w(TAG, "Upload failed: ${it::class.simpleName}")
             sendFileUploadError(fileInfo, "", webView, jsonParser)
         }
     }
@@ -243,6 +365,7 @@ class UploadManager @Inject constructor(
         val fileUploadErrorJsResponse =
             FileUploadErrorJsResponse(fileInfo.localId, bodyResult ?: "")
         withContext(mainDispatcher) {
+            SentryLog.w(TAG, "Notifying WebView of upload error")
             webView?.executeJSFunction(
                 "fileUploadError(${jsonParser.encodeToString(fileUploadErrorJsResponse)})"
             )
@@ -325,43 +448,35 @@ class UploadManager @Inject constructor(
         )
     }
 
-    private fun getFileInfo(bitmap: Bitmap): FileInfo {
-        val dateFormatter = SimpleDateFormat("yyyyMMdd-HHmmss")
-        return FileInfo(
-            localId = UUID.randomUUID().toString(),
-            fileName = "${dateFormatter.format(Date())}.jpeg",
-            fileSize = bitmap.byteCount.toLong(),
-            type = "image/jpeg",
-        )
-    }
-
-    private suspend fun withValidOrganizationId(
-        webView: WebView?,
-        validOrganizationCallback: suspend (String) -> Unit,
-    ) {
-        val organizationId = withContext(mainDispatcher) {
-            webView?.executeJSFunction("getCurrentOrganizationId()")
+    // The Web app briefly reports no organization while goTo("/") navigates, so retry before falling back to guest mode.
+    private suspend fun getValidOrganizationId(webView: WebView?): String? {
+        repeat(ORGANIZATION_ID_ATTEMPTS) { attempt ->
+            val organizationId = withContext(mainDispatcher) {
+                webView?.executeJSFunction("getCurrentOrganizationId()")
+            }
+            if (organizationId != null && organizationId != "null" && organizationId != "0") return organizationId
+            if (attempt < ORGANIZATION_ID_ATTEMPTS - 1) delay(ORGANIZATION_ID_RETRY_DELAY_MS)
         }
-        // 0 or null means we're not connected so we don't want to proceed with the files
-        // TODO Remove organizationId == "null" when the webPage handles this case properly
-        if (organizationId == null || organizationId == "null" || organizationId == "0") return
-
-        validOrganizationCallback(organizationId)
+        return null
     }
 
     private suspend fun createUploadTasks(uris: List<Uri>): List<UploadTask> = withContext(ioDispatcher) {
         uris.map { uri -> UploadTask(getFileInfo(uri), UploadTask.Data.Reference(uri)) }
     }
 
-    private suspend fun createUploadTasks(bitmap: Bitmap): List<UploadTask> = withContext(ioDispatcher) {
-        listOf(UploadTask(getFileInfo(bitmap), UploadTask.Data.Image(bitmap)))
-    }
+    private class HandoffTooLargeException : Exception()
 
     private class UploadTask(val fileInfo: FileInfo, val data: Data) {
 
         sealed interface Data {
             class Reference(val uri: Uri) : Data
-            class Image(val bitmap: Bitmap) : Data
         }
+    }
+
+    private companion object {
+        const val TAG = "UploadManager"
+        const val MAX_WEB_HANDOFF_BYTES = 2_000_000L
+        const val ORGANIZATION_ID_ATTEMPTS = 10
+        const val ORGANIZATION_ID_RETRY_DELAY_MS = 200L
     }
 }

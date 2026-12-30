@@ -19,7 +19,6 @@ package com.infomaniak.euria
 
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build.VERSION.SDK_INT
 import android.os.Bundle
@@ -34,6 +33,7 @@ import androidx.activity.result.contract.ActivityResultContracts.StartActivityFo
 import androidx.activity.viewModels
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
+import androidx.core.content.FileProvider
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -50,6 +50,7 @@ import com.infomaniak.core.crossapplogin.back.ExternalAccount
 import com.infomaniak.core.inappreview.reviewmanagers.InAppReviewManager
 import com.infomaniak.core.login.InfomaniakLogin
 import com.infomaniak.core.network.api.InternalTranslatedErrorCode
+import com.infomaniak.core.sentry.SentryLog
 import com.infomaniak.core.twofactorauth.back.TwoFactorAuthManager
 import com.infomaniak.core.twofactorauth.front.TwoFactorAuthApprovalAutoManagedBottomSheet
 import com.infomaniak.core.ui.compose.basics.CallableState
@@ -61,16 +62,22 @@ import com.infomaniak.euria.ui.noNetwork.NoNetworkScreen
 import com.infomaniak.euria.ui.theme.EuriaTheme
 import com.infomaniak.euria.ui.widget.EuriaAppWidgetProvider.Companion.EXTRA_ACTION_CAMERA
 import com.infomaniak.euria.upload.UploadManager
+import com.infomaniak.euria.upload.cleanupStaleCameraFiles
 import com.infomaniak.euria.utils.AccountUtils
 import com.infomaniak.euria.utils.WebViewUtils
 import com.infomaniak.euria.webview.JavascriptBridge
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import splitties.experimental.ExperimentalSplittiesApi
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import javax.inject.Inject
 import com.infomaniak.core.common.R as RCore
 
@@ -82,10 +89,145 @@ class MainActivity : ComponentActivity(), AppReviewManageable {
 
     private val mainViewModel: MainViewModel by viewModels()
     private val crossAppLoginViewModel: CrossAppLoginViewModel by viewModels()
-    private val takePicturePreviewLauncher =
-        registerForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap: Bitmap? ->
-            if (bitmap != null) lifecycleScope.launch { uploadManager.uploadBitmap(webViewUtils.webView, bitmap) }
+    private var cameraImageUri: Uri? = null
+    private var cameraFailureHandled = false
+    private val takePictureLauncher =
+        registerForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+            val uri = cameraImageUri
+            cameraImageUri = null
+            if (uri == null) {
+                webViewUtils.filePathCallback?.onReceiveValue(null)
+                webViewUtils.filePathCallback = null
+                webViewUtils.cameraCapturePending = false
+                if (success && !cameraFailureHandled) showError(getString(RCore.string.anErrorHasOccurred))
+            } else {
+                mainViewModel.pendingCameraResult = MainViewModel.PendingCameraResult(uri, success)
+                deliverPendingCameraResult()
+            }
         }
+
+    // Widget launches have no Web user activation, so the photo goes through the share flow instead of the file chooser.
+    private var widgetCameraUri: Uri? = null
+    private val widgetPictureLauncher =
+        registerForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+            val uri = widgetCameraUri ?: return@registerForActivityResult
+            widgetCameraUri = null
+            if (!success) {
+                deleteCameraFile(uri)
+                return@registerForActivityResult
+            }
+            lifecycleScope.launch {
+                if (uploadManager.prepareCameraFile(uri, ::showError)) {
+                    mainViewModel.setFilesToShare(listOf(uri), "image/jpeg")
+                } else {
+                    uploadManager.deleteCameraFile(uri)
+                }
+            }
+        }
+
+    private fun launchWidgetCamera() {
+        if (webViewUtils.cameraCapturePending || widgetCameraUri != null) return
+        val uri = createCameraImageUri() ?: return
+        widgetCameraUri = uri
+        (application as MainApplication).applicationScope.launch(Dispatchers.IO) {
+            cleanupStaleCameraFiles(applicationContext)
+        }
+        widgetPictureLauncher.launch(uri)
+    }
+
+    private fun deliverPendingCameraResult() {
+        val pending = mainViewModel.pendingCameraResult ?: return
+        val callback = webViewUtils.filePathCallback
+        if (callback == null) {
+            handleCameraCallbackLoss(pending.uri)
+            return
+        }
+        if (!pending.success) {
+            mainViewModel.pendingCameraResult = null
+            webViewUtils.cameraCapturePending = false
+            webViewUtils.filePathCallback = null
+            callback.onReceiveValue(null)
+            deleteCameraFile(pending.uri)
+            return
+        }
+        lifecycleScope.launch {
+            if (isDestroyed) return@launch
+            val prepared = uploadManager.prepareCameraFile(pending.uri, ::showError)
+            if (isDestroyed || mainViewModel.pendingCameraResult !== pending) return@launch
+            mainViewModel.pendingCameraResult = null
+            webViewUtils.cameraCapturePending = false
+            webViewUtils.filePathCallback = null
+            if (prepared) {
+                callback.onReceiveValue(arrayOf(pending.uri))
+            } else {
+                callback.onReceiveValue(null)
+                deleteCameraFile(pending.uri)
+            }
+        }
+    }
+
+    private fun handleCameraCallbackLoss(uri: Uri?) {
+        mainViewModel.pendingCameraResult = null
+        cameraImageUri = null
+        cameraFailureHandled = true
+        webViewUtils.cameraCapturePending = false
+        webViewUtils.filePathCallback = null
+        uri?.let(::deleteCameraFile)
+        showError(getString(RCore.string.anErrorHasOccurred))
+    }
+
+    private fun launchCamera() {
+        if (webViewUtils.cameraCapturePending) return
+        cameraFailureHandled = false
+        val webView = webViewUtils.webView
+        if (webView == null) {
+            showError(getString(RCore.string.anErrorHasOccurred))
+            return
+        }
+        webViewUtils.cameraCapturePending = true
+        webViewUtils.filePathCallback = null
+        // Click while the openCamera call still has transient user activation.
+        webView.evaluateJavascript("document.querySelector('input[type=\"file\"]')?.click()") {
+            if (isDestroyed) return@evaluateJavascript
+            val callback = webViewUtils.filePathCallback
+            if (callback == null) {
+                webViewUtils.cameraCapturePending = false
+                showError(getString(RCore.string.anErrorHasOccurred))
+                return@evaluateJavascript
+            }
+            val uri = createCameraImageUri()
+            if (uri == null) {
+                webViewUtils.cameraCapturePending = false
+                webViewUtils.filePathCallback = null
+                callback.onReceiveValue(null)
+                return@evaluateJavascript
+            }
+            cameraImageUri = uri
+            (application as MainApplication).applicationScope.launch(Dispatchers.IO) {
+                cleanupStaleCameraFiles(applicationContext)
+            }
+            takePictureLauncher.launch(uri)
+        }
+    }
+
+    private fun createCameraImageUri(): Uri? = try {
+        val directory = File(cacheDir, "images").apply { mkdirs() }
+        val timestamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+        val file = File(directory, "$timestamp.jpeg").takeIf { !it.exists() }
+            ?: File.createTempFile("${timestamp}_", ".jpeg", directory)
+        check(file.exists() || file.createNewFile())
+        FileProvider.getUriForFile(this, BuildConfig.FILE_PROVIDER_AUTHORITY, file)
+    } catch (exception: Exception) {
+        SentryLog.w(TAG, "Unable to create camera output", exception)
+        showError(getString(RCore.string.anErrorHasOccurred))
+        null
+    }
+
+    private fun deleteCameraFile(uri: Uri) {
+        (application as MainApplication).applicationScope.launch {
+            uploadManager.deleteCameraFile(uri)
+        }
+    }
 
     @Inject
     lateinit var uploadManager: UploadManager
@@ -113,7 +255,7 @@ class MainActivity : ComponentActivity(), AppReviewManageable {
                 onReady = { mainViewModel.isWebAppReady(true) },
                 onDismissApp = { finish() },
                 onCancelFileUpload = { localId -> uploadManager.cancelUpload(localId) },
-                onOpenCamera = { takePicturePreviewLauncher.launch(null) },
+                onOpenCamera = { runOnUiThread { launchCamera() } },
                 onOpenReview = { mainViewModel.shouldShowInAppReview(true) },
                 onUpgradeWithLink = { url -> this@MainActivity.openUrl(url) },
             )
@@ -152,6 +294,19 @@ class MainActivity : ComponentActivity(), AppReviewManageable {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        cameraImageUri = savedInstanceState?.parcelableExtra(STATE_CAMERA_URI)
+        widgetCameraUri = savedInstanceState?.parcelableExtra(STATE_WIDGET_CAMERA_URI)
+        cameraFailureHandled = savedInstanceState?.getBoolean(STATE_CAMERA_FAILURE_HANDLED) == true
+        webViewUtils.cameraCapturePending = savedInstanceState?.getBoolean(STATE_CAMERA_HANDOFF) == true
+        savedInstanceState?.parcelableExtra<Uri>(STATE_PENDING_CAMERA_URI)?.let { uri ->
+            mainViewModel.pendingCameraResult = MainViewModel.PendingCameraResult(
+                uri = uri,
+                success = savedInstanceState.getBoolean(STATE_PENDING_CAMERA_SUCCESS),
+            )
+        }
+        if (webViewUtils.cameraCapturePending && webViewUtils.filePathCallback == null) {
+            handleCameraCallbackLoss(mainViewModel.pendingCameraResult?.uri ?: cameraImageUri)
+        }
         webViewUtils.setUserLanguageToCookie()
         mainViewModel.initCurrentUser()
         initAppReviewManager()
@@ -169,6 +324,11 @@ class MainActivity : ComponentActivity(), AppReviewManageable {
         lifecycleScope.launch {
             mainViewModel.userState.collectLatest {
                 if (it is UserState.NotLoggedIn) runLogin()
+            }
+        }
+        lifecycleScope.launch {
+            mainViewModel.isWebAppReady.collectLatest { ready ->
+                if (ready) deliverPendingCameraResult()
             }
         }
 
@@ -210,7 +370,8 @@ class MainActivity : ComponentActivity(), AppReviewManageable {
                                 token = userState?.user?.apiToken?.accessToken,
                                 keepSplashScreen = { state -> keepSplashScreen.update { state } },
                                 finishApp = { finish() },
-                                startCamera = { takePicturePreviewLauncher.launch(null) }
+                                startCamera = ::launchWidgetCamera,
+                                showError = ::showError,
                             )
                         }
                     }
@@ -244,6 +405,18 @@ class MainActivity : ComponentActivity(), AppReviewManageable {
             current = current.cause
         }
         return false
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        cameraImageUri?.let { outState.putParcelable(STATE_CAMERA_URI, it) }
+        widgetCameraUri?.let { outState.putParcelable(STATE_WIDGET_CAMERA_URI, it) }
+        outState.putBoolean(STATE_CAMERA_HANDOFF, webViewUtils.cameraCapturePending)
+        outState.putBoolean(STATE_CAMERA_FAILURE_HANDLED, cameraFailureHandled)
+        mainViewModel.pendingCameraResult?.let { pending ->
+            outState.putParcelable(STATE_PENDING_CAMERA_URI, pending.uri)
+            outState.putBoolean(STATE_PENDING_CAMERA_SUCCESS, pending.success)
+        }
+        super.onSaveInstanceState(outState)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -295,7 +468,7 @@ class MainActivity : ComponentActivity(), AppReviewManageable {
         }
 
         if (uris.isNotEmpty()) {
-            mainViewModel.setFilesToShare(uris)
+            mainViewModel.setFilesToShare(uris, intent.type)
             intent.action = ""
             intent.clipData = null
             intent.removeExtra(Intent.EXTRA_STREAM)
@@ -368,6 +541,12 @@ class MainActivity : ComponentActivity(), AppReviewManageable {
 
     companion object {
         const val TAG = "MainActivity"
+        private const val STATE_CAMERA_URI = "STATE_CAMERA_URI"
+        private const val STATE_WIDGET_CAMERA_URI = "STATE_WIDGET_CAMERA_URI"
+        private const val STATE_CAMERA_HANDOFF = "STATE_CAMERA_HANDOFF"
+        private const val STATE_CAMERA_FAILURE_HANDLED = "STATE_CAMERA_FAILURE_HANDLED"
+        private const val STATE_PENDING_CAMERA_URI = "STATE_PENDING_CAMERA_URI"
+        private const val STATE_PENDING_CAMERA_SUCCESS = "STATE_PENDING_CAMERA_SUCCESS"
 
         const val EXTRA_MATOMO_WIDGET_NAME = "EXTRA_MATOMO_NAME"
         const val EXTRA_ACTION = "EXTRA_ACTION"
