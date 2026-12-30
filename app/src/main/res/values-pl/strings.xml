@@ -17,7 +17,7 @@
   -->
 <resources>
     <string name="contentDescriptionCamera">Uruchom aparat, aby zrobić zdjęcie</string>
-    <string name="cameraImageTooLarge">Ten obraz jest zbyt duży, aby dołączyć go w trybie gościa. Wybierz mniejszy obraz.</string>
+    <string name="guestFileTooLarge">Ten plik przekracza limit 2 MB w trybie gościa. Wybierz mniejszy plik.</string>
     <string name="contentDescriptionChat">Rozmawiaj z Eurią</string>
     <string name="contentDescriptionEphemeralChat">Czat efemeryczny</string>
     <string name="contentDescriptionMicrophone">Czat głosowy</string>

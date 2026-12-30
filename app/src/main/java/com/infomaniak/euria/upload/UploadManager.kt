@@ -191,15 +191,15 @@ class UploadManager @Inject constructor(
         }
         SentryLog.i(TAG, "WebView handoff file size: ${fileInfo.fileSize}")
         if (fileInfo.fileSize?.let { it > MAX_WEB_HANDOFF_BYTES } == true) {
-            SentryLog.w(TAG, "WebView handoff aborted: image exceeds handoff limit")
-            showHandoffError(onError, context.getString(R.string.cameraImageTooLarge))
+            SentryLog.w(TAG, "WebView handoff aborted: file exceeds handoff limit")
+            showHandoffError(onError, context.getString(R.string.guestFileTooLarge))
             return
         }
         val encodedFile = try {
             readCappedBytes(uri)
         } catch (exception: HandoffTooLargeException) {
-            SentryLog.w(TAG, "WebView handoff aborted: image exceeds handoff limit")
-            showHandoffError(onError, context.getString(R.string.cameraImageTooLarge))
+            SentryLog.w(TAG, "WebView handoff aborted: file exceeds handoff limit")
+            showHandoffError(onError, context.getString(R.string.guestFileTooLarge))
             return
         } catch (exception: Exception) {
             SentryLog.w(TAG, "WebView handoff aborted: unable to read image", exception)

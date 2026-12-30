@@ -17,7 +17,7 @@
   -->
 <resources>
     <string name="contentDescriptionCamera">Käynnistä kamera ottaaksesi kuvan</string>
-    <string name="cameraImageTooLarge">Kuva on liian suuri liitettäväksi vierastilassa. Valitse pienempi kuva.</string>
+    <string name="guestFileTooLarge">Tämä tiedosto ylittää vierastilan 2 Mt:n rajan. Valitse pienempi tiedosto.</string>
     <string name="contentDescriptionChat">Keskustele Euriassa</string>
     <string name="contentDescriptionEphemeralChat">Häviävä keskustelu</string>
     <string name="contentDescriptionMicrophone">Äänikeskustelu</string>

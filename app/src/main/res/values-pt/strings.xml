@@ -17,7 +17,7 @@
   -->
 <resources>
     <string name="contentDescriptionCamera">Iniciar a câmara para tirar uma foto</string>
-    <string name="cameraImageTooLarge">Esta imagem é demasiado grande para anexar no modo convidado. Escolha uma imagem mais pequena.</string>
+    <string name="guestFileTooLarge">Este ficheiro excede o limite de 2 MB no modo convidado. Escolha um ficheiro mais pequeno.</string>
     <string name="contentDescriptionChat">Conversar com o Euria</string>
     <string name="contentDescriptionEphemeralChat">Chat efémero</string>
     <string name="contentDescriptionMicrophone">Chat de voz</string>

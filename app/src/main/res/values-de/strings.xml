@@ -17,7 +17,7 @@
   -->
 <resources>
     <string name="contentDescriptionCamera">Starten Sie die Kamera, um ein Bild aufzunehmen</string>
-    <string name="cameraImageTooLarge">Dieses Bild ist im Gastmodus zu groß zum Anhängen. Bitte wählen Sie ein kleineres Bild.</string>
+    <string name="guestFileTooLarge">Diese Datei überschreitet im Gastmodus die Grenze von 2 MB. Bitte wählen Sie eine kleinere Datei.</string>
     <string name="contentDescriptionChat">Mit Euria chatten</string>
     <string name="contentDescriptionEphemeralChat">Kurzfristiger Chat</string>
     <string name="contentDescriptionMicrophone">Sprach-Chat</string>

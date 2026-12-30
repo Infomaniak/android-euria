@@ -17,7 +17,7 @@
   -->
 <resources>
     <string name="contentDescriptionCamera">Start de camera om een foto te maken</string>
-    <string name="cameraImageTooLarge">Deze afbeelding is te groot om toe te voegen in gastmodus. Kies een kleinere afbeelding.</string>
+    <string name="guestFileTooLarge">Dit bestand overschrijdt de limiet van 2 MB in gastmodus. Kies een kleiner bestand.</string>
     <string name="contentDescriptionChat">Chatten met Euria</string>
     <string name="contentDescriptionEphemeralChat">Vergankelijke chat</string>
     <string name="contentDescriptionMicrophone">Spraakchat</string>
