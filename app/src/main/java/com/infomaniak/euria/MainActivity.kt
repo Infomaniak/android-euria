@@ -335,7 +335,7 @@ class MainActivity : ComponentActivity(), AppReviewManageable {
         }
 
         if (uris.isNotEmpty()) {
-            mainViewModel.setFilesToShare(uris)
+            mainViewModel.setFilesToShare(uris, intent.type)
             intent.action = ""
             intent.clipData = null
             intent.removeExtra(Intent.EXTRA_STREAM)

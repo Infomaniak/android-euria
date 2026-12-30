@@ -99,11 +99,13 @@ fun EuriaMainScreen(
                 currentWebview?.evaluateJavascript("enableAppFeatures([${EnabledFeature.getAll()}])", null)
 
                 launch {
-                    mainViewModel.filesToShare.receiveAsFlow().collectLatest { filesUris ->
+                    mainViewModel.filesToShare.receiveAsFlow().collectLatest { files ->
                         // We don't want to add the files to the currently opened conversation.
                         // So we go back to the main screen.
                         currentWebview?.evaluateJavascript("goTo(\"/\")", null)
-                        if (filesUris.isNotEmpty()) uploadManager.uploadFiles(currentWebview, filesUris, showError)
+                        if (files.uris.isNotEmpty()) {
+                            uploadManager.uploadFiles(currentWebview, files.uris, showError, files.mimeType)
+                        }
                     }
                 }
                 launch {

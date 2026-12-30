@@ -18,8 +18,9 @@ class CameraImageResizerTest {
 
     @Test
     fun `subsamples large images before scaling`() {
-        assertEquals(1, cameraSampleSize(4000, 3000, 2500))
-        assertEquals(2, cameraSampleSize(8000, 6000, 2500))
-        assertEquals(4, cameraSampleSize(16000, 12000, 2500))
+        assertEquals(1, cameraSampleSize(3000, 2000, 2500))
+        assertEquals(2, cameraSampleSize(4000, 3000, 2500))
+        assertEquals(4, cameraSampleSize(8000, 6000, 2500))
+        assertEquals(8, cameraSampleSize(16000, 12000, 2500))
     }
 }

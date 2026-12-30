@@ -53,36 +53,34 @@ internal fun resizeCameraImage(contentResolver: ContentResolver, uri: Uri) {
         inSampleSize = cameraSampleSize(width, height, MAX_CAMERA_DIMENSION)
     }
 
-    var sampled: Bitmap? = null
-    var oriented: Bitmap? = null
-    var scaled: Bitmap? = null
+    var decoded: Bitmap? = null
+    var transformed: Bitmap? = null
     try {
-        val decoded = contentResolver.openInputStream(uri)?.use { input ->
+        val bitmap = contentResolver.openInputStream(uri)?.use { input ->
             BitmapFactory.decodeStream(input, null, options)
         } ?: throw IllegalArgumentException("Unable to decode camera image")
-        sampled = decoded
-        val orientedBitmap = cameraOrientationMatrix(orientation)?.let { matrix ->
-            Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
-        } ?: decoded
-        oriented = orientedBitmap
-        val scaledBitmap = if (orientedBitmap.width == targetWidth && orientedBitmap.height == targetHeight) {
-            orientedBitmap
-        } else {
-            Bitmap.createScaledBitmap(orientedBitmap, targetWidth, targetHeight, true)
+        decoded = bitmap
+        val orientedWidth = if (swapDimensions) bitmap.height else bitmap.width
+        val orientedHeight = if (swapDimensions) bitmap.width else bitmap.height
+        val matrix = cameraOrientationMatrix(orientation) ?: Matrix()
+        matrix.postScale(targetWidth / orientedWidth.toFloat(), targetHeight / orientedHeight.toFloat())
+        val result = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+        transformed = result
+        if (result !== bitmap) {
+            bitmap.recycle()
+            decoded = null
         }
-        scaled = scaledBitmap
 
         val output = ByteArrayOutputStream()
-        check(scaledBitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, output)) {
+        check(result.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, output)) {
             "Unable to compress camera image"
         }
         contentResolver.openOutputStream(uri, "wt")?.use { outputStream ->
-            outputStream.write(output.toByteArray())
+            output.writeTo(outputStream)
         } ?: throw IllegalArgumentException("Unable to write camera image")
     } finally {
-        if (scaled !== oriented) scaled?.recycle()
-        if (oriented !== sampled) oriented?.recycle()
-        sampled?.recycle()
+        if (transformed !== decoded) transformed?.recycle()
+        decoded?.recycle()
     }
 }
 
@@ -97,8 +95,10 @@ internal fun cameraTargetDimensions(width: Int, height: Int, maxDimension: Int, 
 
 internal fun cameraSampleSize(width: Int, height: Int, maxDimension: Int): Int {
     require(width > 0 && height > 0 && maxDimension > 0)
+    val longestSide = max(width, height)
     var sampleSize = 1
-    while (max(width, height) / (sampleSize * 2) >= maxDimension) sampleSize *= 2
+    // Decode near the target size to bound memory while limiting upscaling to about 1.33x.
+    while (longestSide / sampleSize > maxDimension * 3 / 2) sampleSize *= 2
     return sampleSize
 }
 

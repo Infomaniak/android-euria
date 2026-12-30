@@ -87,7 +87,7 @@ class MainViewModel @Inject constructor(
             UserState.LoggedIn(it)
         }
     }.stateIn(viewModelScope, SharingStarted.Lazily, UserState.Loading)
-    val filesToShare: Channel<List<Uri>> = Channel(Channel.CONFLATED)
+    val filesToShare: Channel<FilesToShare> = Channel(Channel.CONFLATED)
 
     private val _shouldShowInAppReview: MutableStateFlow<Boolean> = MutableStateFlow(false)
     val shouldShowInAppReview: StateFlow<Boolean> = _shouldShowInAppReview.asStateFlow()
@@ -171,8 +171,8 @@ class MainViewModel @Inject constructor(
         skipOnboarding = state
     }
 
-    fun setFilesToShare(files: List<Uri>) {
-        filesToShare.trySend(files)
+    fun setFilesToShare(files: List<Uri>, mimeType: String?) {
+        filesToShare.trySend(FilesToShare(files, mimeType))
     }
 
     fun initCurrentUser() {
@@ -188,6 +188,8 @@ class MainViewModel @Inject constructor(
     fun shouldShowInAppReview(state: Boolean) {
         _shouldShowInAppReview.tryEmit(state)
     }
+
+    data class FilesToShare(val uris: List<Uri>, val mimeType: String?)
 
     sealed interface UserState {
         object Loading : UserState

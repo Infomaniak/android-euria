@@ -121,32 +121,59 @@ class UploadManager @Inject constructor(
             }
             val fileInfo = getFileInfo(uri)
             SentryLog.i(TAG, "Camera upload started: ${fileInfo.fileSize} bytes (original=$originalFileSize)")
-            uploadFiles(webView, listOf(uri), onError)
+            uploadFiles(
+                webView = webView,
+                uris = listOf(uri),
+                onError = onError,
+                defaultMimeType = "image/jpeg",
+                defaultFileName = fileInfo.fileName ?: "camera.jpeg",
+            )
         } finally {
             val deleted = context.contentResolver.delete(uri, null, null)
             SentryLog.i(TAG, "Camera temporary file cleanup: ${deleted > 0}")
         }
     }
 
-    suspend fun uploadFiles(webView: WebView?, uris: List<Uri>, onError: (String) -> Unit = {}) =
-        withContext(ioDispatcher) {
-            val organizationId = getValidOrganizationId(webView)
-            val currentUser = requestCurrentUser()
-            if (organizationId == null || currentUser == null) {
-                uris.forEach { uri -> handOffFileToWebView(webView, uri, onError) }
-                return@withContext
+    suspend fun uploadFiles(
+        webView: WebView?,
+        uris: List<Uri>,
+        onError: (String) -> Unit = {},
+        defaultMimeType: String? = null,
+        defaultFileName: String = "file",
+    ) = withContext(ioDispatcher) {
+        val organizationId = getValidOrganizationId(webView)
+        val currentUser = requestCurrentUser()
+        if (organizationId == null || currentUser == null) {
+            uris.forEach { uri ->
+                handOffFileToWebView(webView, uri, onError, defaultMimeType, defaultFileName)
             }
-            val tasks = createUploadTasks(uris)
-            uploadAttachments(webView, tasks, organizationId, currentUser)
+            return@withContext
         }
+        val tasks = createUploadTasks(uris)
+        uploadAttachments(webView, tasks, organizationId, currentUser)
+    }
 
-    private suspend fun handOffFileToWebView(webView: WebView?, uri: Uri, onError: (String) -> Unit) {
+    private suspend fun handOffFileToWebView(
+        webView: WebView?,
+        uri: Uri,
+        onError: (String) -> Unit,
+        defaultMimeType: String?,
+        defaultFileName: String,
+    ) {
         if (webView == null) {
             SentryLog.w(TAG, "WebView handoff aborted: no WebView")
             showHandoffError(onError, context.getString(RCore.string.anErrorHasOccurred))
             return
         }
-        val fileInfo = getFileInfo(uri)
+        val fileInfo = try {
+            getFileInfo(uri)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (exception: Exception) {
+            SentryLog.w(TAG, "WebView handoff aborted: unable to read metadata", exception)
+            showHandoffError(onError, context.getString(RCore.string.anErrorHasOccurred))
+            return
+        }
         SentryLog.i(TAG, "WebView handoff file size: ${fileInfo.fileSize}")
         if (fileInfo.fileSize?.let { it > MAX_WEB_HANDOFF_BYTES } == true) {
             SentryLog.w(TAG, "WebView handoff aborted: image exceeds handoff limit")
@@ -176,8 +203,8 @@ class UploadManager @Inject constructor(
                 const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
                 const file = new File(
                   [bytes],
-                  ${jsonParser.encodeToString(fileInfo.fileName ?: "camera.jpeg")},
-                  {type: ${jsonParser.encodeToString(fileInfo.type ?: "image/jpeg")}}
+                  ${jsonParser.encodeToString(fileInfo.fileName ?: fallbackFileName(uri, defaultFileName))},
+                  {type: ${jsonParser.encodeToString(fileInfo.type ?: defaultMimeType ?: "application/octet-stream")}}
                 );
                 if (typeof window.addLocalFiles === "function") {
                   window.addLocalFiles([file]);
@@ -200,6 +227,9 @@ class UploadManager @Inject constructor(
         SentryLog.i(TAG, "WebView handoff result: $handedOff")
         if (!handedOff) showHandoffError(onError, context.getString(RCore.string.anErrorHasOccurred))
     }
+
+    private fun fallbackFileName(uri: Uri, default: String): String =
+        uri.lastPathSegment?.takeIf { segment -> segment.any { character -> !character.isDigit() } } ?: default
 
     private fun readCappedBytes(uri: Uri): String? = context.contentResolver.openInputStream(uri)?.use { input ->
         val output = ByteArrayOutputStream()
