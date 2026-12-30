@@ -17,6 +17,7 @@
   -->
 <resources>
     <string name="contentDescriptionCamera">Start kameraet for å ta et bilde</string>
+    <string name="guestFileTooLarge">Denne filen overstiger grensen på 2 MB i gjestmodus. Velg en mindre fil.</string>
     <string name="contentDescriptionChat">Chat med Euria</string>
     <string name="contentDescriptionEphemeralChat">Midlertidig prat</string>
     <string name="contentDescriptionMicrophone">Stemmechat</string>

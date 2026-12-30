@@ -94,6 +94,7 @@ class MainViewModel @Inject constructor(
 
     var skipOnboarding by mutableStateOf(localSettings.skipOnboarding)
     var launchMediaChooser by mutableStateOf(false)
+    var pendingCameraResult: PendingCameraResult? by mutableStateOf(null)
     var hasSeenWebView by mutableStateOf(false)
     var microphonePermissionRequest by mutableStateOf<PermissionRequest?>(null)
 
@@ -171,8 +172,8 @@ class MainViewModel @Inject constructor(
         skipOnboarding = state
     }
 
-    fun setFilesToShare(files: List<Uri>) {
-        filesToShare.trySend(FilesToShare(files))
+    fun setFilesToShare(files: List<Uri>, mimeType: String?) {
+        filesToShare.trySend(FilesToShare(files, mimeType))
     }
 
     fun initCurrentUser() {
@@ -189,7 +190,8 @@ class MainViewModel @Inject constructor(
         _shouldShowInAppReview.tryEmit(state)
     }
 
-    data class FilesToShare(val uris: List<Uri>)
+    data class FilesToShare(val uris: List<Uri>, val mimeType: String?)
+    data class PendingCameraResult(val uri: Uri, val success: Boolean)
 
     sealed interface UserState {
         object Loading : UserState

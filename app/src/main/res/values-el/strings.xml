@@ -17,6 +17,7 @@
   -->
 <resources>
     <string name="contentDescriptionCamera">Εκκίνηση της κάμερας για να τραβήξετε μια φωτογραφία</string>
+    <string name="guestFileTooLarge">Αυτό το αρχείο υπερβαίνει το όριο των 2 MB στη λειτουργία επισκέπτη. Επιλέξτε ένα μικρότερο αρχείο.</string>
     <string name="contentDescriptionChat">Συνομιλία με το Euria</string>
     <string name="contentDescriptionEphemeralChat">Παροδική συνομιλία</string>
     <string name="contentDescriptionMicrophone">Φωνητική συνομιλία</string>

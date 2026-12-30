@@ -21,6 +21,7 @@ package com.infomaniak.euria.upload
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.util.Base64
 import android.webkit.CookieManager
 import android.webkit.WebView
 import com.infomaniak.core.auth.models.user.User
@@ -28,6 +29,7 @@ import com.infomaniak.core.common.cancellable
 import com.infomaniak.core.network.utils.await
 import com.infomaniak.core.network.utils.bodyAsStringOrNull
 import com.infomaniak.core.sentry.SentryLog
+import com.infomaniak.euria.R
 import com.infomaniak.euria.data.api.ApiRoutes
 import com.infomaniak.euria.data.models.js.FileInfo
 import com.infomaniak.euria.data.models.js.FileUploadErrorJsResponse
@@ -56,6 +58,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import java.io.ByteArrayOutputStream
 import java.net.URLDecoder
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -122,20 +125,115 @@ class UploadManager @Inject constructor(
         }
     }
 
+    suspend fun deleteCameraFile(uri: Uri) = withContext(ioDispatcher) {
+        cameraResizeMutex.withLock {
+            context.contentResolver.delete(uri, null, null)
+        }
+    }
+
     suspend fun uploadFiles(
         webView: WebView?,
         uris: List<Uri>,
         onError: (String) -> Unit = {},
-        onGuestHandoff: (List<Uri>) -> Unit,
+        defaultMimeType: String? = null,
+        defaultFileName: String = "file",
     ) = withContext(ioDispatcher) {
         val organizationId = getValidOrganizationId(webView)
         val currentUser = requestCurrentUser()
         if (organizationId == null || currentUser == null) {
-            withContext(mainDispatcher) { onGuestHandoff(uris) }
+            uris.forEach { uri ->
+                handOffFileToWebView(webView, uri, onError, defaultMimeType, defaultFileName)
+            }
             return@withContext
         }
         val tasks = createUploadTasks(uris)
         uploadAttachments(webView, tasks, organizationId, currentUser)
+    }
+
+    private suspend fun handOffFileToWebView(
+        webView: WebView?,
+        uri: Uri,
+        onError: (String) -> Unit,
+        defaultMimeType: String?,
+        defaultFileName: String,
+    ) {
+        if (webView == null) {
+            SentryLog.w(TAG, "WebView handoff aborted: no WebView")
+            showHandoffError(onError, context.getString(RCore.string.anErrorHasOccurred))
+            return
+        }
+        val fileInfo = try {
+            getFileInfo(uri)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (exception: Exception) {
+            SentryLog.w(TAG, "WebView handoff aborted: unable to read metadata", exception)
+            showHandoffError(onError, context.getString(RCore.string.anErrorHasOccurred))
+            return
+        }
+        if (fileInfo.fileSize?.let { it > MAX_WEB_HANDOFF_BYTES } == true) {
+            SentryLog.w(TAG, "WebView handoff aborted: file exceeds handoff limit")
+            showHandoffError(onError, context.getString(R.string.guestFileTooLarge))
+            return
+        }
+        val encodedFile = try {
+            readCappedBytes(uri)
+        } catch (exception: HandoffTooLargeException) {
+            SentryLog.w(TAG, "WebView handoff aborted: file exceeds handoff limit")
+            showHandoffError(onError, context.getString(R.string.guestFileTooLarge))
+            return
+        } catch (exception: Exception) {
+            SentryLog.w(TAG, "WebView handoff aborted: unable to read image", exception)
+            showHandoffError(onError, context.getString(RCore.string.anErrorHasOccurred))
+            return
+        }
+        if (encodedFile == null) {
+            SentryLog.w(TAG, "WebView handoff aborted: unable to open image")
+            showHandoffError(onError, context.getString(RCore.string.anErrorHasOccurred))
+            return
+        }
+        val script = """
+            (() => {
+              try {
+                const binary = atob(${jsonParser.encodeToString(encodedFile)});
+                const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
+                const file = new File(
+                  [bytes],
+                  ${jsonParser.encodeToString(fileInfo.fileName ?: fallbackFileName(uri, defaultFileName))},
+                  {type: ${jsonParser.encodeToString(fileInfo.type ?: defaultMimeType ?: "application/octet-stream")}}
+                );
+                // shortcut: DOM file-input fallback is fragile; replace with a named WebView contract when available.
+                const input = document.querySelector('input[type="file"]');
+                if (!input) return false;
+                const transfer = new DataTransfer();
+                transfer.items.add(file);
+                input.files = transfer.files;
+                input.dispatchEvent(new Event("change", {bubbles: true}));
+                return true;
+              } catch (_) {
+                return false;
+              }
+            })()
+        """.trimIndent()
+        val handedOff = withContext(mainDispatcher) { webView.executeJSFunction(script) == "true" }
+        if (!handedOff) showHandoffError(onError, context.getString(RCore.string.anErrorHasOccurred))
+    }
+
+    private fun fallbackFileName(uri: Uri, default: String): String =
+        uri.lastPathSegment?.takeIf { segment -> segment.any { character -> !character.isDigit() } } ?: default
+
+    private fun readCappedBytes(uri: Uri): String? = context.contentResolver.openInputStream(uri)?.use { input ->
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        var total = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            total += read
+            if (total > MAX_WEB_HANDOFF_BYTES) throw HandoffTooLargeException()
+            output.write(buffer, 0, read)
+        }
+        Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
     }
 
     private suspend fun showHandoffError(onError: (String) -> Unit, message: String) {
@@ -363,6 +461,8 @@ class UploadManager @Inject constructor(
         uris.map { uri -> UploadTask(getFileInfo(uri), UploadTask.Data.Reference(uri)) }
     }
 
+    private class HandoffTooLargeException : Exception()
+
     private class UploadTask(val fileInfo: FileInfo, val data: Data) {
 
         sealed interface Data {
@@ -372,5 +472,6 @@ class UploadManager @Inject constructor(
 
     private companion object {
         const val TAG = "UploadManager"
+        const val MAX_WEB_HANDOFF_BYTES = 2_000_000L
     }
 }

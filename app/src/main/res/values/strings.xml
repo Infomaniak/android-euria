@@ -18,6 +18,7 @@
 <resources>
     <string name="appName" translatable="false">Euria</string>
     <string name="contentDescriptionCamera">Launch the camera to take a picture</string>
+    <string name="guestFileTooLarge">This file exceeds the 2 MB limit in guest mode. Please choose a smaller file.</string>
     <string name="contentDescriptionChat">Chat with Euria</string>
     <string name="contentDescriptionEphemeralChat">Ephemeral chat</string>
     <string name="contentDescriptionMicrophone">Voice chat</string>
