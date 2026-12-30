@@ -98,7 +98,6 @@ class MainActivity : ComponentActivity(), AppReviewManageable {
     private val takePictureLauncher =
         registerForActivityResult(ActivityResultContracts.TakePicture()) { success ->
             val uri = cameraImageUri
-            SentryLog.i(TAG, "Camera result received: success=$success, hasUri=${uri != null}")
             if (uri == null) {
                 webViewUtils.filePathCallback?.onReceiveValue(null)
                 webViewUtils.filePathCallback = null
@@ -152,7 +151,6 @@ class MainActivity : ComponentActivity(), AppReviewManageable {
     }
 
     private fun launchCamera() {
-        SentryLog.i(TAG, "Launching camera")
         (application as MainApplication).applicationScope.launch(Dispatchers.IO) {
             cleanupStaleCameraFiles(applicationContext)
         }
@@ -182,8 +180,7 @@ class MainActivity : ComponentActivity(), AppReviewManageable {
 
     private fun deleteCameraFile(uri: Uri) {
         (application as MainApplication).applicationScope.launch(Dispatchers.IO) {
-            val deleted = contentResolver.delete(uri, null, null)
-            SentryLog.i(TAG, "Camera temporary file cleanup: ${deleted > 0}")
+            contentResolver.delete(uri, null, null)
         }
     }
 
@@ -254,7 +251,6 @@ class MainActivity : ComponentActivity(), AppReviewManageable {
         super.onCreate(savedInstanceState)
         cameraImageUri = savedInstanceState?.parcelableExtra(STATE_CAMERA_URI)
         webViewUtils.pendingFileUris = savedInstanceState?.parcelableArrayListExtra(STATE_PENDING_FILE_URIS)
-        SentryLog.i(TAG, "MainActivity created, savedInstanceState=${savedInstanceState != null}")
         webViewUtils.setUserLanguageToCookie()
         mainViewModel.initCurrentUser()
         initAppReviewManager()

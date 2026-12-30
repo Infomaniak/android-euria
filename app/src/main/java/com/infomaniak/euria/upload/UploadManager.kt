@@ -151,7 +151,6 @@ class UploadManager @Inject constructor(
 
         val allFilesInfo = tasks.map { it.fileInfo }
         val acceptedFilesInfo = prepareFilesForUpload(webView, allFilesInfo)
-        SentryLog.i(TAG, "WebView accepted ${acceptedFilesInfo.size}/${allFilesInfo.size} file(s)")
         if (acceptedFilesInfo.isEmpty()) return
 
         val acceptedFileIds = acceptedFilesInfo.map { it.localId }.toSet()
@@ -230,7 +229,6 @@ class UploadManager @Inject constructor(
         fileInfo: FileInfo,
         webView: WebView?,
     ) {
-        SentryLog.i(TAG, "Upload response received: HTTP ${result.code}")
         val bodyResult = result.bodyAsStringOrNull()
         if (result.isSuccessful && bodyResult != null) {
             sendFileUploadDone(jsonParser, bodyResult, fileInfo, webView)
@@ -253,7 +251,6 @@ class UploadManager @Inject constructor(
             type = fileUploadResult.fileUploadDetailResult.type,
         )
         withContext(mainDispatcher) {
-            SentryLog.i(TAG, "Notifying WebView of upload success")
             webView?.executeJSFunction(
                 "fileUploadDone(${jsonParser.encodeToString(fileUploadJsResponse)})"
             )
@@ -312,7 +309,6 @@ class UploadManager @Inject constructor(
         withContext(mainDispatcher) {
             val validFilesUUIDString =
                 webView?.executeJSFunction("prepareFilesForUpload(${Json.encodeToString(filteredFilesInfo)})")
-            SentryLog.i(TAG, "WebView file validation responded: ${validFilesUUIDString != null}")
             val validFilesUUID = Json.decodeFromString<List<String>>(validFilesUUIDString ?: "")
             filteredFilesInfo = filteredFilesInfo.filter { it.localId in validFilesUUID }
         }
@@ -357,16 +353,9 @@ class UploadManager @Inject constructor(
         val organizationId = withContext(mainDispatcher) {
             webView?.executeJSFunction("getCurrentOrganizationId()")
         }
-        SentryLog.i(
-            TAG,
-            "Organization check: webView=${webView != null}, callbackNull=${organizationId == null}, " +
-                "jsNull=${organizationId == "null"}, zero=${organizationId == "0"}",
-        )
         if (organizationId == null || organizationId == "null" || organizationId == "0") {
-            SentryLog.i(TAG, "No organization available, using WebView handoff")
             return null
         }
-        SentryLog.i(TAG, "Organization resolved")
         return organizationId
     }
 
