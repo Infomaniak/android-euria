@@ -128,10 +128,10 @@ Euria is a **thin Android shell** around a web application hosted at `https://eu
 4. Reports success/failure back to the web app via `fileUploadDone` / `fileUploadError` JS calls
 5. Parallel uploads are capped at **2 concurrent** uploads (via `Semaphore(2)`)
 
-Camera capture uses `TakePicture` with a `FileProvider` URI to preserve the original JPEG instead of the
-`TakePicturePreview` thumbnail. When no native user is available (Euria Free/guest), the image file is read and
-passed to the WebView file input, allowing the web app's local/ephemeral flow to handle it. Temporary camera files
-are deleted after use.
+Camera capture uses `TakePicture` with a `FileProvider` URI instead of the `TakePicturePreview` thumbnail. Images
+are resized to a maximum of 2500 px on their longest side, preserving ratio and EXIF orientation, before either
+upload path. When no native user is available (Euria Free/guest), the image file is read and passed to the WebView
+file input, allowing the web app's local/ephemeral flow to handle it. Temporary camera files are deleted after use.
 
 ### Theming
 

@@ -38,6 +38,7 @@ import com.infomaniak.euria.di.MainDispatcher
 import com.infomaniak.euria.utils.AccountUtils.requestCurrentUser
 import com.infomaniak.euria.utils.OkHttpClientProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -100,8 +101,16 @@ class UploadManager @Inject constructor(
 
     suspend fun uploadCameraFile(webView: WebView?, uri: Uri) {
         try {
+            val originalFileSize = getFileInfo(uri).fileSize
+            try {
+                withContext(ioDispatcher) { resizeCameraImage(context.contentResolver, uri) }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (exception: Exception) {
+                SentryLog.w(TAG, "Camera resize failed, using original: ${exception::class.simpleName}")
+            }
             val fileInfo = getFileInfo(uri)
-            SentryLog.i(TAG, "Camera upload started: ${fileInfo.fileSize} bytes")
+            SentryLog.i(TAG, "Camera upload started: ${fileInfo.fileSize} bytes (original=$originalFileSize)")
             if (requestCurrentUser() == null) {
                 handOffFileToWebView(webView, uri, fileInfo)
             } else {
