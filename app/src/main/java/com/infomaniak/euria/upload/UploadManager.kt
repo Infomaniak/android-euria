@@ -206,11 +206,7 @@ class UploadManager @Inject constructor(
                   ${jsonParser.encodeToString(fileInfo.fileName ?: fallbackFileName(uri, defaultFileName))},
                   {type: ${jsonParser.encodeToString(fileInfo.type ?: defaultMimeType ?: "application/octet-stream")}}
                 );
-                if (typeof window.addLocalFiles === "function") {
-                  window.addLocalFiles([file]);
-                  return true;
-                }
-                // shortcut: DOM fallback remains until the web app exposes addLocalFiles(File[]).
+                // shortcut: DOM file-input fallback is fragile; replace with a named WebView contract when available.
                 const input = document.querySelector('input[type="file"]');
                 if (!input) return false;
                 const transfer = new DataTransfer();

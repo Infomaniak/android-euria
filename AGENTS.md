@@ -132,8 +132,8 @@ Camera capture uses `TakePicture` with an `EuriaFileProvider` URI instead of the
 Images are re-encoded to strip EXIF/GPS metadata and resized to a maximum of 2500 px on their longest side,
 preserving ratio and orientation, before either upload path. If resizing fails, the original is not uploaded.
 When no native user or organization is available (Euria Free/guest), camera and shared files are passed to the
-WebView's local/ephemeral flow, with a 2 MB handoff limit and user-visible errors. The current WebView handoff uses
-`addLocalFiles(File[])` when available, with a temporary DOM file-input fallback. Temporary camera files are deleted
+WebView's local/ephemeral flow, with a 2 MB handoff limit and user-visible errors. The current handoff uses the
+WebView file input; a named local-file contract would remove that DOM dependency. Temporary camera files are deleted
 after use.
 
 ### Theming
