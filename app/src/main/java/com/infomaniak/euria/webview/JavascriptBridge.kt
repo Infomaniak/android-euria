@@ -77,6 +77,7 @@ data class JavascriptBridge(
 
     @JavascriptInterface
     fun openCamera() {
+        SentryLog.i(TAG, "Camera requested by WebView")
         onOpenCamera()
     }
 

@@ -50,6 +50,7 @@ import com.infomaniak.core.crossapplogin.back.ExternalAccount
 import com.infomaniak.core.inappreview.reviewmanagers.InAppReviewManager
 import com.infomaniak.core.login.InfomaniakLogin
 import com.infomaniak.core.network.api.InternalTranslatedErrorCode
+import com.infomaniak.core.sentry.SentryLog
 import com.infomaniak.core.twofactorauth.back.TwoFactorAuthManager
 import com.infomaniak.core.twofactorauth.front.TwoFactorAuthApprovalAutoManagedBottomSheet
 import com.infomaniak.core.ui.compose.basics.CallableState
@@ -84,8 +85,15 @@ class MainActivity : ComponentActivity(), AppReviewManageable {
     private val crossAppLoginViewModel: CrossAppLoginViewModel by viewModels()
     private val takePicturePreviewLauncher =
         registerForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap: Bitmap? ->
+            val bitmapInfo = bitmap?.let { "${it.width}x${it.height}, ${it.byteCount} bytes" } ?: "null"
+            SentryLog.i(TAG, "Camera result received: $bitmapInfo")
             if (bitmap != null) lifecycleScope.launch { uploadManager.uploadBitmap(webViewUtils.webView, bitmap) }
         }
+
+    private fun launchCamera() {
+        SentryLog.i(TAG, "Launching camera")
+        takePicturePreviewLauncher.launch(null)
+    }
 
     @Inject
     lateinit var uploadManager: UploadManager
@@ -113,7 +121,7 @@ class MainActivity : ComponentActivity(), AppReviewManageable {
                 onReady = { mainViewModel.isWebAppReady(true) },
                 onDismissApp = { finish() },
                 onCancelFileUpload = { localId -> uploadManager.cancelUpload(localId) },
-                onOpenCamera = { takePicturePreviewLauncher.launch(null) },
+                onOpenCamera = ::launchCamera,
                 onOpenReview = { mainViewModel.shouldShowInAppReview(true) },
                 onUpgradeWithLink = { url -> this@MainActivity.openUrl(url) },
             )
@@ -152,6 +160,7 @@ class MainActivity : ComponentActivity(), AppReviewManageable {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        SentryLog.i(TAG, "MainActivity created, savedInstanceState=${savedInstanceState != null}")
         webViewUtils.setUserLanguageToCookie()
         mainViewModel.initCurrentUser()
         initAppReviewManager()
@@ -210,7 +219,7 @@ class MainActivity : ComponentActivity(), AppReviewManageable {
                                 token = userState?.user?.apiToken?.accessToken,
                                 keepSplashScreen = { state -> keepSplashScreen.update { state } },
                                 finishApp = { finish() },
-                                startCamera = { takePicturePreviewLauncher.launch(null) }
+                                startCamera = ::launchCamera
                             )
                         }
                     }

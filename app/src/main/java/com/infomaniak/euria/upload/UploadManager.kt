@@ -27,6 +27,7 @@ import android.webkit.WebView
 import com.infomaniak.core.common.cancellable
 import com.infomaniak.core.network.utils.await
 import com.infomaniak.core.network.utils.bodyAsStringOrNull
+import com.infomaniak.core.sentry.SentryLog
 import com.infomaniak.euria.data.api.ApiRoutes
 import com.infomaniak.euria.data.models.js.FileInfo
 import com.infomaniak.euria.data.models.js.FileUploadErrorJsResponse
@@ -101,6 +102,7 @@ class UploadManager @Inject constructor(
     private val jsonParser = Json { ignoreUnknownKeys = true }
 
     suspend fun uploadBitmap(webView: WebView?, bitmap: Bitmap) {
+        SentryLog.i(TAG, "Camera upload started: ${bitmap.width}x${bitmap.height}, ${bitmap.byteCount} bytes")
         withValidOrganizationId(webView) { organizationId ->
             val tasks = createUploadTasks(bitmap)
             uploadAttachments(webView, tasks, organizationId)
@@ -119,10 +121,14 @@ class UploadManager @Inject constructor(
         tasks: List<UploadTask>,
         organizationId: String
     ) {
-        val currentUser = requestCurrentUser() ?: return
+        val currentUser = requestCurrentUser() ?: run {
+            SentryLog.w(TAG, "Upload aborted: no current user")
+            return
+        }
 
         val allFilesInfo = tasks.map { it.fileInfo }
         val acceptedFilesInfo = prepareFilesForUpload(webView, allFilesInfo)
+        SentryLog.i(TAG, "WebView accepted ${acceptedFilesInfo.size}/${allFilesInfo.size} file(s)")
         if (acceptedFilesInfo.isEmpty()) return
 
         val acceptedFileIds = acceptedFilesInfo.map { it.localId }.toSet()
@@ -195,6 +201,7 @@ class UploadManager @Inject constructor(
                 webView = webView,
             )
         }.cancellable().onFailure {
+            SentryLog.w(TAG, "Upload failed: ${it::class.simpleName}")
             sendFileUploadError(fileInfo, "", webView, jsonParser)
         }
     }
@@ -206,6 +213,7 @@ class UploadManager @Inject constructor(
         fileInfo: FileInfo,
         webView: WebView?,
     ) {
+        SentryLog.i(TAG, "Upload response received: HTTP ${result.code}")
         val bodyResult = result.bodyAsStringOrNull()
         if (result.isSuccessful && bodyResult != null) {
             sendFileUploadDone(jsonParser, bodyResult, fileInfo, webView)
@@ -228,6 +236,7 @@ class UploadManager @Inject constructor(
             type = fileUploadResult.fileUploadDetailResult.type,
         )
         withContext(mainDispatcher) {
+            SentryLog.i(TAG, "Notifying WebView of upload success")
             webView?.executeJSFunction(
                 "fileUploadDone(${jsonParser.encodeToString(fileUploadJsResponse)})"
             )
@@ -243,6 +252,7 @@ class UploadManager @Inject constructor(
         val fileUploadErrorJsResponse =
             FileUploadErrorJsResponse(fileInfo.localId, bodyResult ?: "")
         withContext(mainDispatcher) {
+            SentryLog.w(TAG, "Notifying WebView of upload error")
             webView?.executeJSFunction(
                 "fileUploadError(${jsonParser.encodeToString(fileUploadErrorJsResponse)})"
             )
@@ -285,6 +295,7 @@ class UploadManager @Inject constructor(
         withContext(mainDispatcher) {
             val validFilesUUIDString =
                 webView?.executeJSFunction("prepareFilesForUpload(${Json.encodeToString(filteredFilesInfo)})")
+            SentryLog.i(TAG, "WebView file validation responded: ${validFilesUUIDString != null}")
             val validFilesUUID = Json.decodeFromString<List<String>>(validFilesUUIDString ?: "")
             filteredFilesInfo = filteredFilesInfo.filter { it.localId in validFilesUUID }
         }
@@ -344,7 +355,11 @@ class UploadManager @Inject constructor(
         }
         // 0 or null means we're not connected so we don't want to proceed with the files
         // TODO Remove organizationId == "null" when the webPage handles this case properly
-        if (organizationId == null || organizationId == "null" || organizationId == "0") return
+        if (organizationId == null || organizationId == "null" || organizationId == "0") {
+            SentryLog.w(TAG, "Upload aborted: no valid organization")
+            return
+        }
+        SentryLog.i(TAG, "Organization resolved")
 
         validOrganizationCallback(organizationId)
     }
@@ -363,5 +378,9 @@ class UploadManager @Inject constructor(
             class Reference(val uri: Uri) : Data
             class Image(val bitmap: Bitmap) : Data
         }
+    }
+
+    private companion object {
+        const val TAG = "UploadManager"
     }
 }
