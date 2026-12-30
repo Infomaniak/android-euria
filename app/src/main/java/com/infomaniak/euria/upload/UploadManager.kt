@@ -44,7 +44,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -98,11 +100,14 @@ class UploadManager @Inject constructor(
     @MainDispatcher private val mainDispatcher: CoroutineDispatcher,
 ) {
     private val uploadJobs = mutableMapOf<String, Job>()
+    private val cameraResizeMutex = Mutex()
     private val jsonParser = Json { ignoreUnknownKeys = true }
 
     suspend fun prepareCameraFile(uri: Uri, onError: (String) -> Unit): Boolean = withContext(ioDispatcher) {
         try {
-            resizeCameraImage(context.contentResolver, uri)
+            cameraResizeMutex.withLock {
+                resizeCameraImage(context.contentResolver, uri)
+            }
             true
         } catch (cancellation: CancellationException) {
             throw cancellation

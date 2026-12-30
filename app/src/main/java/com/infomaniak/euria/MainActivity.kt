@@ -94,6 +94,7 @@ class MainActivity : ComponentActivity(), AppReviewManageable {
     // Keep the URI until resizing finishes; pendingFileUris alone then represents a prepared Web handoff.
     private var cameraImageUri: Uri? = null
     private var cameraPreparationJob: Job? = null
+    private var cameraPreparationUri: Uri? = null
     private val takePictureLauncher =
         registerForActivityResult(ActivityResultContracts.TakePicture()) { success ->
             val uri = cameraImageUri
@@ -116,7 +117,8 @@ class MainActivity : ComponentActivity(), AppReviewManageable {
         }
 
     private fun prepareCameraHandoff(uri: Uri) {
-        if (cameraPreparationJob?.isActive == true) return
+        if (cameraPreparationJob?.isActive == true && cameraPreparationUri == uri) return
+        cameraPreparationUri = uri
         cameraPreparationJob = lifecycleScope.launch {
             try {
                 val prepared = uploadManager.prepareCameraFile(uri, ::showError)
@@ -131,7 +133,10 @@ class MainActivity : ComponentActivity(), AppReviewManageable {
                     deleteCameraFile(uri)
                 }
             } finally {
-                cameraPreparationJob = null
+                if (cameraPreparationUri == uri) {
+                    cameraPreparationUri = null
+                    cameraPreparationJob = null
+                }
             }
         }
     }
