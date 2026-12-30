@@ -19,7 +19,6 @@ package com.infomaniak.euria
 
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build.VERSION.SDK_INT
 import android.os.Bundle
@@ -34,6 +33,7 @@ import androidx.activity.result.contract.ActivityResultContracts.StartActivityFo
 import androidx.activity.viewModels
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
+import androidx.core.content.FileProvider
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -72,6 +72,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import splitties.experimental.ExperimentalSplittiesApi
+import java.io.File
 import javax.inject.Inject
 import com.infomaniak.core.common.R as RCore
 
@@ -83,16 +84,32 @@ class MainActivity : ComponentActivity(), AppReviewManageable {
 
     private val mainViewModel: MainViewModel by viewModels()
     private val crossAppLoginViewModel: CrossAppLoginViewModel by viewModels()
-    private val takePicturePreviewLauncher =
-        registerForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap: Bitmap? ->
-            val bitmapInfo = bitmap?.let { "${it.width}x${it.height}, ${it.byteCount} bytes" } ?: "null"
-            SentryLog.i(TAG, "Camera result received: $bitmapInfo")
-            if (bitmap != null) lifecycleScope.launch { uploadManager.uploadBitmap(webViewUtils.webView, bitmap) }
+    private var cameraImageUri: Uri? = null
+    private val takePictureLauncher =
+        registerForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+            val uri = cameraImageUri
+            cameraImageUri = null
+            SentryLog.i(TAG, "Camera result received: success=$success, hasUri=${uri != null}")
+            if (success && uri != null) {
+                lifecycleScope.launch { uploadManager.uploadCameraFile(webViewUtils.webView, uri) }
+            } else if (uri != null) {
+                contentResolver.delete(uri, null, null)
+            }
         }
 
     private fun launchCamera() {
         SentryLog.i(TAG, "Launching camera")
-        takePicturePreviewLauncher.launch(null)
+        val uri = runCatching {
+            val directory = File(cacheDir, "images").apply { mkdirs() }
+            val file = File.createTempFile("camera_", ".jpeg", directory)
+            FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+        }.getOrElse {
+            SentryLog.w(TAG, "Unable to create camera output", it)
+            showError(getString(RCore.string.anErrorHasOccurred))
+            return
+        }
+        cameraImageUri = uri
+        takePictureLauncher.launch(uri)
     }
 
     @Inject
@@ -160,6 +177,7 @@ class MainActivity : ComponentActivity(), AppReviewManageable {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        cameraImageUri = savedInstanceState?.parcelableExtra(STATE_CAMERA_URI)
         SentryLog.i(TAG, "MainActivity created, savedInstanceState=${savedInstanceState != null}")
         webViewUtils.setUserLanguageToCookie()
         mainViewModel.initCurrentUser()
@@ -253,6 +271,11 @@ class MainActivity : ComponentActivity(), AppReviewManageable {
             current = current.cause
         }
         return false
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        cameraImageUri?.let { outState.putParcelable(STATE_CAMERA_URI, it) }
+        super.onSaveInstanceState(outState)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -377,6 +400,7 @@ class MainActivity : ComponentActivity(), AppReviewManageable {
 
     companion object {
         const val TAG = "MainActivity"
+        private const val STATE_CAMERA_URI = "STATE_CAMERA_URI"
 
         const val EXTRA_MATOMO_WIDGET_NAME = "EXTRA_MATOMO_NAME"
         const val EXTRA_ACTION = "EXTRA_ACTION"

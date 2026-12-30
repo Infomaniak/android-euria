@@ -19,7 +19,6 @@
 package com.infomaniak.euria.upload
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Base64
@@ -54,10 +53,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
-import java.io.ByteArrayOutputStream
 import java.net.URLDecoder
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -102,38 +98,47 @@ class UploadManager @Inject constructor(
     private val uploadJobs = mutableMapOf<String, Job>()
     private val jsonParser = Json { ignoreUnknownKeys = true }
 
-    suspend fun uploadBitmap(webView: WebView?, bitmap: Bitmap) {
-        SentryLog.i(TAG, "Camera upload started: ${bitmap.width}x${bitmap.height}, ${bitmap.byteCount} bytes")
-        if (requestCurrentUser() == null) {
-            handOffBitmapToWebView(webView, bitmap)
-            return
-        }
-        withValidOrganizationId(webView) { organizationId ->
-            val tasks = createUploadTasks(bitmap)
-            uploadAttachments(webView, tasks, organizationId)
+    suspend fun uploadCameraFile(webView: WebView?, uri: Uri) {
+        try {
+            val fileInfo = getFileInfo(uri)
+            SentryLog.i(TAG, "Camera upload started: ${fileInfo.fileSize} bytes")
+            if (requestCurrentUser() == null) {
+                handOffFileToWebView(webView, uri, fileInfo)
+            } else {
+                uploadFiles(webView, listOf(uri))
+            }
+        } finally {
+            val deleted = context.contentResolver.delete(uri, null, null)
+            SentryLog.i(TAG, "Camera temporary file cleanup: ${deleted > 0}")
         }
     }
 
-    private suspend fun handOffBitmapToWebView(webView: WebView?, bitmap: Bitmap) {
+    private suspend fun handOffFileToWebView(webView: WebView?, uri: Uri, fileInfo: FileInfo) {
         if (webView == null) {
             SentryLog.w(TAG, "Camera handoff aborted: no WebView")
             return
         }
-        val fileName = getFileInfo(bitmap).fileName ?: "camera.jpeg"
-        val encodedBitmap = withContext(ioDispatcher) {
-            ByteArrayOutputStream().use { stream ->
-                bitmap.compress(Bitmap.CompressFormat.JPEG, 100, stream)
-                Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
+        val encodedFile = withContext(ioDispatcher) {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                Base64.encodeToString(input.readBytes(), Base64.NO_WRAP)
             }
+        }
+        if (encodedFile == null) {
+            SentryLog.w(TAG, "Camera handoff aborted: unable to read image")
+            return
         }
         val script = """
             (() => {
               try {
                 const input = document.querySelector('input[type="file"]');
                 if (!input) return false;
-                const binary = atob(${jsonParser.encodeToString(encodedBitmap)});
+                const binary = atob(${jsonParser.encodeToString(encodedFile)});
                 const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
-                const file = new File([bytes], ${jsonParser.encodeToString(fileName)}, {type: "image/jpeg"});
+                const file = new File(
+                  [bytes],
+                  ${jsonParser.encodeToString(fileInfo.fileName ?: "camera.jpeg")},
+                  {type: ${jsonParser.encodeToString(fileInfo.type ?: "image/jpeg")}}
+                );
                 const transfer = new DataTransfer();
                 transfer.items.add(file);
                 input.files = transfer.files;
@@ -200,12 +205,6 @@ class UploadManager @Inject constructor(
     }
 
     private fun getByteArrayFrom(task: UploadTask): ByteArray? = when (task.data) {
-        is UploadTask.Data.Image -> {
-            ByteArrayOutputStream().use { stream ->
-                task.data.bitmap.compress(Bitmap.CompressFormat.JPEG, 100, stream)
-                stream.toByteArray()
-            }
-        }
         is UploadTask.Data.Reference -> {
             context.contentResolver.openInputStream(task.data.uri)?.use { inputStream ->
                 inputStream.readBytes()
@@ -375,16 +374,6 @@ class UploadManager @Inject constructor(
         )
     }
 
-    private fun getFileInfo(bitmap: Bitmap): FileInfo {
-        val dateFormatter = SimpleDateFormat("yyyyMMdd-HHmmss")
-        return FileInfo(
-            localId = UUID.randomUUID().toString(),
-            fileName = "${dateFormatter.format(Date())}.jpeg",
-            fileSize = bitmap.byteCount.toLong(),
-            type = "image/jpeg",
-        )
-    }
-
     private suspend fun withValidOrganizationId(
         webView: WebView?,
         validOrganizationCallback: suspend (String) -> Unit,
@@ -412,15 +401,10 @@ class UploadManager @Inject constructor(
         uris.map { uri -> UploadTask(getFileInfo(uri), UploadTask.Data.Reference(uri)) }
     }
 
-    private suspend fun createUploadTasks(bitmap: Bitmap): List<UploadTask> = withContext(ioDispatcher) {
-        listOf(UploadTask(getFileInfo(bitmap), UploadTask.Data.Image(bitmap)))
-    }
-
     private class UploadTask(val fileInfo: FileInfo, val data: Data) {
 
         sealed interface Data {
             class Reference(val uri: Uri) : Data
-            class Image(val bitmap: Bitmap) : Data
         }
     }
 
