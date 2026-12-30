@@ -44,6 +44,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
@@ -138,8 +139,8 @@ class UploadManager @Inject constructor(
         defaultMimeType: String? = null,
         defaultFileName: String = "file",
     ) = withContext(ioDispatcher) {
-        val organizationId = getValidOrganizationId(webView)
         val currentUser = requestCurrentUser()
+        val organizationId = currentUser?.let { getValidOrganizationId(webView) }
         if (organizationId == null || currentUser == null) {
             uris.forEach { uri ->
                 handOffFileToWebView(webView, uri, onError, defaultMimeType, defaultFileName)
@@ -447,14 +448,16 @@ class UploadManager @Inject constructor(
         )
     }
 
+    // The Web app briefly reports no organization while goTo("/") navigates, so retry before falling back to guest mode.
     private suspend fun getValidOrganizationId(webView: WebView?): String? {
-        val organizationId = withContext(mainDispatcher) {
-            webView?.executeJSFunction("getCurrentOrganizationId()")
+        repeat(ORGANIZATION_ID_ATTEMPTS) { attempt ->
+            val organizationId = withContext(mainDispatcher) {
+                webView?.executeJSFunction("getCurrentOrganizationId()")
+            }
+            if (organizationId != null && organizationId != "null" && organizationId != "0") return organizationId
+            if (attempt < ORGANIZATION_ID_ATTEMPTS - 1) delay(ORGANIZATION_ID_RETRY_DELAY_MS)
         }
-        if (organizationId == null || organizationId == "null" || organizationId == "0") {
-            return null
-        }
-        return organizationId
+        return null
     }
 
     private suspend fun createUploadTasks(uris: List<Uri>): List<UploadTask> = withContext(ioDispatcher) {
@@ -473,5 +476,7 @@ class UploadManager @Inject constructor(
     private companion object {
         const val TAG = "UploadManager"
         const val MAX_WEB_HANDOFF_BYTES = 2_000_000L
+        const val ORGANIZATION_ID_ATTEMPTS = 10
+        const val ORGANIZATION_ID_RETRY_DELAY_MS = 200L
     }
 }

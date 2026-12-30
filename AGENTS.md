@@ -122,7 +122,8 @@ Euria is a **thin Android shell** around a web application hosted at `https://eu
 ### File Upload
 
 `UploadManager` prepares camera captures and handles file shares. For logged-in file shares, its native upload flow:
-1. Retrieves `organizationId` via `getCurrentOrganizationId()` JS call
+1. Retrieves `organizationId` via `getCurrentOrganizationId()` JS call, retrying for up to 2 seconds when a native user
+   exists because the Web app briefly reports no organization while `goTo("/")` navigates
 2. Calls `prepareFilesForUpload(...)` JS to get the list of accepted file IDs
 3. Uploads via `POST /api/1/accounts/{organizationId}/files` (multipart) with a 1-minute timeout, using the URL's WebView cookies. Production and preproduction use the exact cookie name `EURIA-API-XSRF-TOKEN` for `X-XSRF-TOKEN`. Fall back to `XSRF-TOKEN` only when that cookie is absent, not when it is empty or conflicting. The upload client does not follow redirects.
 4. Reports success/failure back to the web app via `fileUploadDone` / `fileUploadError` JS calls
@@ -136,6 +137,8 @@ side, preserving ratio and orientation, before the URI is delivered to the store
 the native multipart upload path. Cancellation or resize failure returns `null` and deletes the file. If the callback
 is lost during activity or process recreation, the app shows an error and deletes the pending file instead of
 re-clicking without user activation. Delivered files are removed by lifecycle-independent stale-file cleanup.
+The widget camera action has no Web user activation either: it launches its own `TakePicture`, resizes the photo the
+same way, then sends it through the share flow below.
 
 Guest share intents have no Web user activation, so they cannot use the file chooser callback. When no native user or
 organization is available, `UploadManager` uses a Base64 `DataTransfer` handoff capped at 2 MB; larger files show
