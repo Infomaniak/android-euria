@@ -106,6 +106,35 @@ class MainActivity : ComponentActivity(), AppReviewManageable {
             }
         }
 
+    // Widget launches have no Web user activation, so the photo goes through the share flow instead of the file chooser.
+    private var widgetCameraUri: Uri? = null
+    private val widgetPictureLauncher =
+        registerForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+            val uri = widgetCameraUri ?: return@registerForActivityResult
+            widgetCameraUri = null
+            if (!success) {
+                deleteCameraFile(uri)
+                return@registerForActivityResult
+            }
+            lifecycleScope.launch {
+                if (uploadManager.prepareCameraFile(uri, ::showError)) {
+                    mainViewModel.setFilesToShare(listOf(uri), "image/jpeg")
+                } else {
+                    uploadManager.deleteCameraFile(uri)
+                }
+            }
+        }
+
+    private fun launchWidgetCamera() {
+        if (webViewUtils.cameraCapturePending || widgetCameraUri != null) return
+        val uri = createCameraImageUri() ?: return
+        widgetCameraUri = uri
+        (application as MainApplication).applicationScope.launch(Dispatchers.IO) {
+            cleanupStaleCameraFiles(applicationContext)
+        }
+        widgetPictureLauncher.launch(uri)
+    }
+
     private fun deliverPendingCameraResult() {
         val pending = mainViewModel.pendingCameraResult ?: return
         val callback = webViewUtils.filePathCallback
@@ -266,6 +295,7 @@ class MainActivity : ComponentActivity(), AppReviewManageable {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         cameraImageUri = savedInstanceState?.parcelableExtra(STATE_CAMERA_URI)
+        widgetCameraUri = savedInstanceState?.parcelableExtra(STATE_WIDGET_CAMERA_URI)
         cameraFailureHandled = savedInstanceState?.getBoolean(STATE_CAMERA_FAILURE_HANDLED) == true
         webViewUtils.cameraCapturePending = savedInstanceState?.getBoolean(STATE_CAMERA_HANDOFF) == true
         savedInstanceState?.parcelableExtra<Uri>(STATE_PENDING_CAMERA_URI)?.let { uri ->
@@ -340,7 +370,7 @@ class MainActivity : ComponentActivity(), AppReviewManageable {
                                 token = userState?.user?.apiToken?.accessToken,
                                 keepSplashScreen = { state -> keepSplashScreen.update { state } },
                                 finishApp = { finish() },
-                                startCamera = ::launchCamera,
+                                startCamera = ::launchWidgetCamera,
                                 showError = ::showError,
                             )
                         }
@@ -379,6 +409,7 @@ class MainActivity : ComponentActivity(), AppReviewManageable {
 
     override fun onSaveInstanceState(outState: Bundle) {
         cameraImageUri?.let { outState.putParcelable(STATE_CAMERA_URI, it) }
+        widgetCameraUri?.let { outState.putParcelable(STATE_WIDGET_CAMERA_URI, it) }
         outState.putBoolean(STATE_CAMERA_HANDOFF, webViewUtils.cameraCapturePending)
         outState.putBoolean(STATE_CAMERA_FAILURE_HANDLED, cameraFailureHandled)
         mainViewModel.pendingCameraResult?.let { pending ->
@@ -511,6 +542,7 @@ class MainActivity : ComponentActivity(), AppReviewManageable {
     companion object {
         const val TAG = "MainActivity"
         private const val STATE_CAMERA_URI = "STATE_CAMERA_URI"
+        private const val STATE_WIDGET_CAMERA_URI = "STATE_WIDGET_CAMERA_URI"
         private const val STATE_CAMERA_HANDOFF = "STATE_CAMERA_HANDOFF"
         private const val STATE_CAMERA_FAILURE_HANDLED = "STATE_CAMERA_FAILURE_HANDLED"
         private const val STATE_PENDING_CAMERA_URI = "STATE_PENDING_CAMERA_URI"
